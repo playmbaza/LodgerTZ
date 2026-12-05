@@ -146,5 +146,7 @@ Playwright e2e → build → `npm audit`.
 
 ## 9. Commit
 
-Main change commit: see `git log -1` on `main` after this report lands
-(`feat: complete and verify LodgeLedger TZ Supabase backend`).
+- Main change commit: **`f2e9716eafce26691668b9a2b6e2872689073c9c`**
+  (`feat: complete and verify LodgeLedger TZ Supabase backend`), pushed to
+  `main` on 2026-12-06. GitHub Actions workflow "LodgeLedger TZ CI" triggered
+  automatically for this commit.
