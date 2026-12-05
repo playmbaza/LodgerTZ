@@ -37,6 +37,7 @@ export interface Database {
         id: string; lodge_id: string; room_id: string; guest_id: string
         check_in: string; expected_out: string; check_out: string | null
         rate: number; nights: number; created_by: string | null; request_id: string
+        overdue_flagged_at: string | null
       }>
       payments: Table<{
         id: string; lodge_id: string; stay_id: string; amount: number
@@ -49,6 +50,7 @@ export interface Database {
       returns: Table<{
         id: string; lodge_id: string; period: string; declared_turnover: number
         status: string; submitted_at: string | null
+        reviewed_by: string | null; reviewed_at: string | null; review_notes: string | null
       }>
       statutory_rates: Table<{
         id: string; council: string; rate: number; effective_from: string
@@ -56,6 +58,7 @@ export interface Database {
       }>
       inspections: Table<{
         id: string; lodge_id: string; officer: string; notes: string; created_at: string
+        updated_at: string
       }>
       integration_events: Table<{
         id: string; lodge_id: string; provider: string; status: string; created_at: string
@@ -225,6 +228,21 @@ export interface Database {
         id: string; target_user_id: string; requested_by: string; approved_by: string | null
         reason: string; status: string; created_at: string; reviewed_at: string | null
       }>
+      room_categories: Table<{
+        id: string; lodge_id: string; name: string; default_rate: number
+        active: boolean; created_at: string; updated_at: string
+      }>
+      tax_configurations: Table<{
+        id: string; tax_type: string; jurisdiction_id: string | null; rate: number
+        effective_from: string; effective_to: string | null; legal_source: string
+        verified: boolean; created_by: string; created_at: string; updated_at: string
+      }>
+      monthly_lodge_summaries: Table<{
+        id: string; lodge_id: string; period: string; rooms: number
+        booked_turnover: number; collected: number; refunded: number; expenses: number
+        occupied_nights: number; declared_turnover: number | null
+        generated_at: string; created_at: string; updated_at: string
+      }>
     }
     Views: Record<string, never>
     Functions: {
@@ -386,6 +404,106 @@ export interface Database {
         Args: {
           p_title: string; p_body: string; p_audience: string
           p_starts_at: string | null; p_ends_at: string | null; p_reason: string
+        }
+        Returns: string
+      }
+      update_reservation: {
+        Args: {
+          p_reservation: string; p_guest_name: string; p_guest_phone: string | null
+          p_check_in: string; p_expected_out: string
+        }
+        Returns: undefined
+      }
+      update_room_status: { Args: { p_room: string; p_status: string }; Returns: undefined }
+      record_partial_payment: {
+        Args: { p_stay: string; p_amount: number; p_method: string; p_request: string }
+        Returns: string
+      }
+      adjust_payment: {
+        Args: { p_payment: string; p_amount_delta: number; p_reason_code: string; p_request: string }
+        Returns: string
+      }
+      review_payment_adjustment: {
+        Args: { p_adjustment: string; p_approve: boolean; p_reason: string }
+        Returns: undefined
+      }
+      calculate_outstanding_balance: { Args: { p_stay: string }; Returns: number }
+      reconcile_payments: {
+        Args: { p_lodge: string; p_from: string; p_to: string }
+        Returns: Json
+      }
+      calculate_daily_revenue: { Args: { p_lodge: string; p_date: string }; Returns: Json }
+      calculate_monthly_revenue: { Args: { p_lodge: string; p_period: string }; Returns: Json }
+      calculate_occupancy: {
+        Args: { p_lodge: string; p_from: string; p_to: string }
+        Returns: Json
+      }
+      register_lodge: {
+        Args: {
+          p_owner_name: string; p_phone: string; p_lodge_name: string
+          p_region: string; p_district: string; p_council: string; p_ward: string
+          p_street: string | null; p_tin: string; p_license_no: string; p_request: string
+        }
+        Returns: string
+      }
+      update_lodge: {
+        Args: { p_lodge: string; p_name: string; p_phone: string | null; p_street: string | null }
+        Returns: undefined
+      }
+      create_room: {
+        Args: { p_lodge: string; p_number: string; p_room_type: string; p_rate: number; p_request: string }
+        Returns: string
+      }
+      update_room: {
+        Args: { p_room: string; p_number: string; p_room_type: string; p_rate: number }
+        Returns: undefined
+      }
+      assign_staff: {
+        Args: { p_lodge: string; p_user: string; p_job_title: string; p_reason: string }
+        Returns: undefined
+      }
+      suspend_staff: { Args: { p_lodge: string; p_user: string; p_reason: string }; Returns: undefined }
+      get_lodge_dashboard: { Args: { p_from: string; p_to: string }; Returns: Json }
+      get_council_dashboard: { Args: { p_from: string; p_to: string }; Returns: Json }
+      get_registered_lodges: {
+        Args: { p_search: string | null }
+        Returns: {
+          lodge_id: string; lodge_name: string; owner_name: string; region: string
+          district: string; council: string; ward: string; tin: string; vrn: string | null
+          license_no: string; lodge_status: string; rooms: number
+        }[]
+      }
+      record_levy_collection: {
+        Args: { p_assessment: string; p_amount: number; p_reference: string; p_request: string }
+        Returns: string
+      }
+      update_inspection: { Args: { p_inspection: string; p_notes: string }; Returns: undefined }
+      generate_council_report: { Args: { p_from: string; p_to: string }; Returns: Json }
+      get_tra_dashboard: { Args: { p_from: string; p_to: string }; Returns: Json }
+      get_taxpayer_summary: { Args: { p_lodge: string }; Returns: Json }
+      reconcile_declared_turnover: { Args: { p_lodge: string; p_period: string }; Returns: Json }
+      review_return: {
+        Args: { p_return: string; p_decision: string; p_notes: string }
+        Returns: undefined
+      }
+      get_compliance_summary: { Args: { p_lodge: string }; Returns: Json }
+      generate_taxpayer_report: {
+        Args: { p_lodge: string; p_from: string; p_to: string }
+        Returns: Json
+      }
+      admin_grant_user_permission: {
+        Args: { p_user_id: string; p_permission_key: string; p_reason: string }
+        Returns: undefined
+      }
+      admin_revoke_user_permission: {
+        Args: { p_user_id: string; p_permission_key: string; p_reason: string }
+        Returns: undefined
+      }
+      admin_configure_tax_rate: {
+        Args: {
+          p_tax_type: string; p_jurisdiction_id: string | null; p_rate: number
+          p_effective_from: string; p_effective_to: string | null
+          p_legal_source: string; p_verified: boolean; p_reason: string
         }
         Returns: string
       }

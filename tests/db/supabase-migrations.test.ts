@@ -74,7 +74,12 @@ describe('Supabase migrations and access controls', () => {
       '20261205000300_operations.sql',
       '20261205171600_lodging_operations.sql',
       '20261205174654_system_admin_role.sql',
-      '20261205174719_system_admin_platform.sql'
+      '20261205174719_system_admin_platform.sql',
+      '20261206000100_backend_gap_tables.sql',
+      '20261206000200_operational_rpcs_reception.sql',
+      '20261206000300_operational_rpcs_admin.sql',
+      '20261206000400_automation.sql',
+      '20261206000500_storage_completion.sql'
     ]
     for (const migration of migrations) {
       const source = await readFile(join(process.cwd(), 'supabase', 'migrations', migration), 'utf8')

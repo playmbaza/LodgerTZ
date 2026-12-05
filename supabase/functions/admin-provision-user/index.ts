@@ -74,7 +74,7 @@ export default {
       return errorResponse(400, "Enter valid account details and an eligible role.");
     }
 
-    const callerId = context.userClaims?.sub;
+    const callerId = context.userClaims?.id;
     if (!callerId) return errorResponse(401, "Authentication is required.");
 
     const fingerprint = await requestFingerprint(
@@ -148,7 +148,7 @@ export default {
     }
 
     let profileScope: Record<string, unknown> = {};
-    let assignment: Record<string, unknown> | null = null;
+    let assignment: { table: string; values: Record<string, unknown> } | null = null;
     if (role === "RECEPTIONIST") {
       if (!jobTitle) return errorResponse(400, "Enter the receptionist's job title.");
       const { data: lodge, error: lodgeError } = await context.supabaseAdmin
@@ -186,14 +186,15 @@ export default {
           return errorResponse(400, "The jurisdiction hierarchy is invalid.");
         }
         visited.add(nextId);
-        const { data: node, error: jurisdictionError } = await context.supabaseAdmin
+        const nodeResult = await context.supabaseAdmin
           .from("geographic_jurisdictions")
           .select("id,parent_id,level,name,active")
           .eq("id", nextId)
           .maybeSingle();
-        if (jurisdictionError) return errorResponse(503, "Jurisdiction verification is temporarily unavailable.");
+        if (nodeResult.error) return errorResponse(503, "Jurisdiction verification is temporarily unavailable.");
+        const node: Jurisdiction | null = nodeResult.data as Jurisdiction | null;
         if (!node || !node.active) return errorResponse(400, "Select an active jurisdiction.");
-        chain.push(node as Jurisdiction);
+        chain.push(node);
         nextId = node.parent_id;
       }
       const council = chain.find((node) => node.id === jurisdictionId);
@@ -235,14 +236,15 @@ export default {
           return errorResponse(400, "The jurisdiction hierarchy is invalid.");
         }
         visited.add(nextId);
-        const { data: node, error: jurisdictionError } = await context.supabaseAdmin
+        const nodeResult = await context.supabaseAdmin
           .from("geographic_jurisdictions")
           .select("id,parent_id,level,name,active")
           .eq("id", nextId)
           .maybeSingle();
-        if (jurisdictionError) return errorResponse(503, "Jurisdiction verification is temporarily unavailable.");
+        if (nodeResult.error) return errorResponse(503, "Jurisdiction verification is temporarily unavailable.");
+        const node: Jurisdiction | null = nodeResult.data as Jurisdiction | null;
         if (!node || !node.active) return errorResponse(400, "Select an active jurisdiction.");
-        chain.push(node as Jurisdiction);
+        chain.push(node);
         nextId = node.parent_id;
       }
       const region = chain.find((node) => node.level === "REGION");
@@ -366,7 +368,7 @@ export default {
       }, { onConflict: "lodge_id,user_id" });
       if (staffError) return errorResponse(503, "Lodge staff record setup is temporarily unavailable.");
     } else if (assignment) {
-      const values = { ...assignment.values, user_id: authUser.id };
+      const values = { ...(assignment.values as Record<string, unknown>), user_id: authUser.id };
       const { error } = await context.supabaseAdmin.from(assignment.table).upsert(values, {
         onConflict:
           role === "COUNCIL_OFFICER"
