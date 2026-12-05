@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PGlite } from '@electric-sql/pglite'
@@ -66,17 +66,36 @@ describe('Supabase migrations and access controls', () => {
       language sql immutable as $$
         select regexp_split_to_array(p_name, '/')
       $$;
+      create schema if not exists cron;
+      create table if not exists cron.job(
+        jobid bigint primary key,
+        jobname text unique not null,
+        schedule text,
+        command text,
+        database text,
+        username text,
+        active boolean
+      );
+      create or replace function cron.schedule(p_name text, p_schedule text, p_command text)
+      returns bigint language plpgsql as $$
+      declare v_id bigint;
+      begin
+        select coalesce(max(jobid), 0) + 1 into v_id from cron.job;
+        insert into cron.job(jobid, jobname, schedule, command, database, username, active)
+        values (v_id, p_name, p_schedule, p_command, 'postgres', 'postgres', true)
+        on conflict (jobname) do update
+          set schedule = excluded.schedule,
+              command = excluded.command,
+              active = true
+        returning jobid into v_id;
+        return v_id;
+      end $$;
     `)
 
-    const migrations = [
-      '20261205000100_core.sql',
-      '20261205000200_security.sql',
-      '20261205000300_operations.sql',
-      '20261205171600_lodging_operations.sql',
-      '20261205174654_system_admin_role.sql',
-      '20261205174719_system_admin_platform.sql'
-    ]
-    for (const migration of migrations) {
+    const migrationFiles = (await readdir(join(process.cwd(), 'supabase', 'migrations')))
+      .filter(file => file.endsWith('.sql'))
+      .sort()
+    for (const migration of migrationFiles) {
       const source = await readFile(join(process.cwd(), 'supabase', 'migrations', migration), 'utf8')
       await database.exec(source)
     }
