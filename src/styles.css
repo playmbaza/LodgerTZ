@@ -85,9 +85,9 @@ button { cursor: pointer; }
 
 .field{display:grid;gap:6px}
 .field>label{font-size:13px;font-weight:500}
-.field input{width:100%;padding:10px 12px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--surface);color:var(--text);transition:border-color var(--ease),box-shadow var(--ease)}
+.field input,.field select{width:100%;padding:10px 12px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--surface);color:var(--text);transition:border-color var(--ease),box-shadow var(--ease)}
 .field input::placeholder{color:var(--text-muted);opacity:.7}
-.field input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.field input:focus,.field select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .field input[aria-invalid="true"]{border-color:var(--danger-fg)}
 .field input[aria-invalid="true"]:focus{box-shadow:0 0 0 3px var(--danger-bg)}
 .field-hint{margin:0;font-size:12px;color:var(--text-muted)}
@@ -115,9 +115,7 @@ button { cursor: pointer; }
 .access-note{text-align:center;font-size:12px;color:var(--text-muted);margin:18px 0 0}
 .form-success{margin:0;font-size:14px;color:var(--success-fg);background:var(--success-bg);padding:12px;border-radius:var(--radius-md)}
 
-.drawer input,.drawer select,.search-input{width:100%;margin-top:6px;border:1px solid var(--border-strong);border-radius:var(--radius-md);padding:10px 12px;background:var(--surface);color:var(--text)}
-.drawer form label{display:block;margin:14px 0;font-size:13px;font-weight:500}
-.drawer form label input{margin-top:6px}
+.search-input{width:100%;margin-top:0;border:1px solid var(--border-strong);border-radius:var(--radius-md);padding:9px 12px;background:var(--surface);color:var(--text)}
 
 /* ---------- App shell ---------- */
 .app-shell{min-height:100vh}
@@ -184,14 +182,23 @@ td small{display:block;color:var(--text-muted);margin-top:2px;font-size:12px}
 
 /* ---------- Drawers & overlays ---------- */
 .drawer-backdrop{position:fixed;z-index:40;inset:0;background:rgb(0 0 0 / .4)}
-.drawer{position:absolute;right:0;top:0;bottom:0;width:min(480px,92vw);padding:24px;background:var(--surface);border-left:1px solid var(--border);overflow:auto}
-.drawer-head{border-bottom:1px solid var(--border);padding-bottom:14px}
-.drawer-head h2{margin:2px 0;font-size:17px;font-weight:600}
-.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
-.drawer-total{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:var(--radius-md);background:var(--surface-2)}
+.drawer{position:absolute;right:0;top:0;bottom:0;width:min(480px,100%);display:flex;flex-direction:column;background:var(--surface);border-left:1px solid var(--border)}
+.drawer-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:20px 24px;border-bottom:1px solid var(--border)}
+.drawer-head h2{margin:2px 0 0;font-size:17px;font-weight:600;letter-spacing:-0.01em}
+.drawer-body{flex:1;overflow:auto;padding:20px 24px;display:grid;gap:16px;align-content:start}
+.drawer-foot{display:flex;justify-content:flex-end;gap:8px;padding:16px 24px;border-top:1px solid var(--border);background:var(--surface)}
+.drawer-total{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:var(--radius-md);background:var(--surface-2);font-size:14px}
+.drawer-total strong{font-variant-numeric:tabular-nums}
 .warning-text{padding:12px;border-left:3px solid var(--warn-fg);background:var(--warn-bg);border-radius:0 var(--radius-md) var(--radius-md) 0}
 .error-page{min-height:100vh;display:grid;place-content:center;text-align:center}
 .backdrop{display:none}
+
+/* Generic form controls for every non-auth form. Zero specificity so component classes win. */
+:where(form:not(.auth-form) label:not(.checkbox)){display:grid;gap:6px;font-size:13px;font-weight:500}
+:where(form:not(.auth-form) :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea)){width:100%;padding:9px 12px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--surface);color:var(--text);font-size:14px;font-weight:400;transition:border-color var(--ease),box-shadow var(--ease)}
+:where(form:not(.auth-form) :is(input,select,textarea)):focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+:where(form:not(.auth-form) :is(input,select,textarea)[aria-invalid="true"]){border-color:var(--danger-fg)}
+:where(form:not(.auth-form) input[type="checkbox"]){width:auto;accent-color:var(--accent)}
 
 /* ---------- Feedback ---------- */
 .form-error{color:var(--danger-fg);background:var(--danger-bg);padding:10px 12px;border-radius:var(--radius-md);font-size:13px;margin:0}

@@ -445,7 +445,7 @@ export function OwnerOnboardingPage() {
         <label>TIN<input name="tin" inputMode="numeric" placeholder="123-456-789" pattern="[0-9]{3}-[0-9]{3}-[0-9]{3}" required defaultValue={application?.tin ?? ''} /></label>
         <label>Business license number<input name="licenseNo" required minLength={2} maxLength={100} defaultValue={application?.license_no ?? ''} /></label>
       </div>
-      <button className="primary" type="submit" disabled={busy || accountStatus === 'PENDING_VERIFICATION'}>{busy ? 'Saving…' : 'Submit application'}</button>
+      <SubmitButton busy={busy} disabled={accountStatus === 'PENDING_VERIFICATION'} className="primary" idle="Submit application" pending="Saving…" />
     </form>
   </article>}
   {application && <article className="panel"><h2>{t('ownerRegistration.documents')}</h2>
@@ -555,7 +555,7 @@ export function OwnerStaffPage() {
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
       {message && <p className="status active-status" role="status">{message}</p>}
-      <button className="primary" type="submit" disabled={busy || !lodgeId}>{busy ? 'Sending…' : 'Send invitation'}</button>
+      <SubmitButton busy={busy} disabled={!lodgeId} className="primary" idle="Send invitation" pending="Sending…" />
       </form>
     </article>
     <article className="panel"><h3>Receptionist access</h3>

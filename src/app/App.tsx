@@ -12,7 +12,8 @@ import { SystemAdminPortal } from './SystemAdminPortal'
 import { ShellSkeleton, SkeletonCard, SkeletonRoomGrid, SkeletonTable } from '../components/Skeleton'
 import { Kpi } from '../components/Kpi'
 import { AuthLayout } from '../components/AuthLayout'
-import { PasswordField, SubmitButton, TextField } from '../components/FormField'
+import { PasswordField, SelectField, SubmitButton, TextField } from '../components/FormField'
+import { Drawer } from '../components/Drawer'
 import { OwnerOnboardingPage, OwnerRegistrationRequestPage, OwnerStaffPage, SetPasswordPage } from './OwnerRegistration'
 
 const roleLinks: Record<Role, { label: string; to: string; icon: typeof LayoutDashboard }[]> = {
@@ -647,7 +648,7 @@ function SupabaseReservationsPage({ lodgeId, rooms }: { lodgeId: string; rooms: 
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
       {reservationsQuery.error && <p className="form-error" role="alert">{getSupabaseError(reservationsQuery.error)}</p>}
-      <button className="primary" type="submit" disabled={busy || rooms.length === 0}>{busy ? 'Saving…' : 'Create reservation'}</button>
+      <SubmitButton busy={busy} disabled={rooms.length === 0} className="primary" idle="Create reservation" pending="Saving…" />
     </form></article>
     <article className="panel"><h3>Reservation list</h3>
       {loadError && <p className="form-error" role="alert">{getSupabaseError(loadError)}</p>}
@@ -750,7 +751,7 @@ function SupabaseShiftPage({ lodgeId }: { lodgeId: string }) {
     {shiftQuery.error && <p className="form-error" role="alert">{getSupabaseError(shiftQuery.error)}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     {result && <article className="panel"><h3>Shift reconciled</h3><p>Expected cash: {formatTZS(result.expected_cash * 100)}</p><p>Counted cash: {formatTZS(result.counted_cash * 100)}</p><p>Difference: {formatTZS(result.difference * 100)}</p></article>}
-    {shiftQuery.isPending ? <SkeletonCard lines={2} /> : shiftQuery.data ? <article className="panel"><h3>Open shift</h3><p>Opened {new Date(shiftQuery.data.opened_at).toLocaleString()}</p><p>Opening cash: {formatTZS(Number(shiftQuery.data.opening_cash) * 100)}</p><form onSubmit={(event) => void closeShift(event)}><label>Counted cash (TZS)<input name="countedCash" type="number" min="0" step="1" required /></label><button className="primary" type="submit" disabled={busy}>{busy ? 'Closing…' : 'Close and reconcile shift'}</button></form></article> : <article className="panel"><h3>No open shift</h3><form onSubmit={(event) => void openShift(event)}><label>Opening cash (TZS)<input name="openingCash" type="number" min="0" step="1" required defaultValue={0} /></label><button className="primary" type="submit" disabled={busy}>{busy ? 'Opening…' : 'Open shift'}</button></form></article>}
+    {shiftQuery.isPending ? <SkeletonCard lines={2} /> : shiftQuery.data ? <article className="panel"><h3>Open shift</h3><p>Opened {new Date(shiftQuery.data.opened_at).toLocaleString()}</p><p>Opening cash: {formatTZS(Number(shiftQuery.data.opening_cash) * 100)}</p><form onSubmit={(event) => void closeShift(event)}><label>Counted cash (TZS)<input name="countedCash" type="number" min="0" step="1" required /></label><SubmitButton busy={busy} className="primary" idle="Close and reconcile shift" pending="Closing…" /></form></article> : <article className="panel"><h3>No open shift</h3><form onSubmit={(event) => void openShift(event)}><label>Opening cash (TZS)<input name="openingCash" type="number" min="0" step="1" required defaultValue={0} /></label><SubmitButton busy={busy} className="primary" idle="Open shift" pending="Opening…" /></form></article>}
   </>
 }
 
@@ -805,9 +806,32 @@ function SupabaseCheckInDrawer({ room, onClose, onComplete }: { room: SupabaseRo
     }
   }
 
-  return <div className="drawer-backdrop" role="presentation"><aside className="drawer"><div className="drawer-head"><div><p className="eyebrow">Room {room.number}</p><h2>Guest check-in</h2></div><button className="icon-button" onClick={onClose}><X size={18} /></button></div><form onSubmit={(event) => void submit(event)}>
-    <div className="form-grid"><label>Full name<input name="name" required maxLength={200} /></label><label>Phone number<input name="phone" required maxLength={32} placeholder="+255" /></label><label>ID type<select name="idType"><option>NIDA</option><option>Voter ID</option><option>Passport</option><option>Driving License</option></select></label><label>ID number<input name="idNumber" required maxLength={100} /></label><label>Nationality<input name="nationality" defaultValue="Tanzania" /></label><label>Residence<input name="residence" /></label><label>Purpose of visit<input name="purpose" /></label><label>Number of nights<input type="number" min="1" max="365" value={nights} onChange={(event) => setNights(Number(event.target.value))} /></label><label>Payment method<select name="method"><option>Cash</option><option>M-Pesa</option><option>Mixx by Yas</option><option>Airtel Money</option><option>HaloPesa</option><option>Bank transfer</option><option>Card</option></select></label><label>Amount paid (TZS)<input name="amountPaid" type="number" min="0" step="1" defaultValue={0} /></label></div><div className="drawer-total"><span>Estimated booked value</span><strong>{formatTZS(Number(room.rate) * nights * 100)}</strong></div>{error && <p className="form-error" role="alert">{error}</p>}<button className="primary wide" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Confirm check-in'}</button>
-  </form></aside></div>
+  return (
+    <Drawer
+      eyebrow={`Room ${room.number}`}
+      title="Guest check-in"
+      onClose={onClose}
+      footer={<>
+        <button type="button" className="secondary" onClick={onClose}>Cancel</button>
+        <SubmitButton busy={busy} form="checkin-form" className="primary" idle="Confirm check-in" pending="Saving…" />
+      </>}
+    >
+      <form id="checkin-form" className="form-grid" onSubmit={(event) => void submit(event)} noValidate>
+        <TextField name="name" label="Full name" required maxLength={200} autoComplete="off" />
+        <TextField name="phone" type="tel" label="Phone number" required maxLength={32} placeholder="+255 700 000 000" autoComplete="off" />
+        <SelectField name="idType" label="ID type" options={['NIDA', 'Voter ID', 'Passport', 'Driving License']} />
+        <TextField name="idNumber" label="ID number" required maxLength={100} autoComplete="off" />
+        <TextField name="nationality" label="Nationality" defaultValue="Tanzania" />
+        <TextField name="residence" label="Residence" />
+        <TextField name="purpose" label="Purpose of visit" />
+        <TextField type="number" min={1} max={365} label="Number of nights" value={nights} onChange={(event) => setNights(Number(event.target.value))} />
+        <SelectField name="method" label="Payment method" options={['Cash', 'M-Pesa', 'Mixx by Yas', 'Airtel Money', 'HaloPesa', 'Bank transfer', 'Card']} />
+        <TextField name="amountPaid" type="number" min={0} step={1} label="Amount paid (TZS)" defaultValue={0} />
+      </form>
+      <div className="drawer-total"><span>Estimated booked value</span><strong>{formatTZS(Number(room.rate) * nights * 100)}</strong></div>
+      {error && <p className="form-error" role="alert">{error}</p>}
+    </Drawer>
+  )
 }
 
 function UnauthorizedPage() {
