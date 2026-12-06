@@ -3,11 +3,11 @@ import { humanize } from '../lib/format'
 type Tone = 'positive' | 'negative' | 'warning' | 'neutral'
 
 const positive = ['LIVE', 'SUCCESS', 'SUCCEEDED', 'DELIVERED', 'RECEIVED', 'ACTIVE', 'OK', 'HEALTHY', 'VERIFIED', 'AVAILABLE', 'APPROVED', 'COMPLETE', 'COMPLETED', 'REPORTING']
-const negative = ['SUSPENDED', 'DISABLED', 'FAILED', 'ERROR', 'REJECTED', 'TIMEOUT', 'DOWN', 'CRITICAL']
-const warning = ['PENDING', 'PENDING_VERIFICATION', 'DEGRADED', 'WARNING', 'NEEDS_ATTENTION']
+const negative = ['SUSPENDED', 'DISABLED', 'FAILED', 'ERROR', 'REJECTED', 'TIMEOUT', 'DOWN', 'CRITICAL', 'MAINTENANCE']
+const warning = ['PENDING', 'PENDING_VERIFICATION', 'DEGRADED', 'WARNING', 'NEEDS_ATTENTION', 'NEEDS_CLEANING']
 
 function toneOf(value: string): Tone {
-  const key = value.toUpperCase()
+  const key = value.trim().toUpperCase().replace(/[\s-]+/g, '_')
   if (positive.includes(key)) return 'positive'
   if (negative.includes(key)) return 'negative'
   if (warning.includes(key) || key.startsWith('PENDING')) return 'warning'

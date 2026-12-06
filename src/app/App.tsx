@@ -9,6 +9,10 @@ import type { Database } from '../types/database'
 import { formatTZS } from '../lib/money'
 import { fetchAuthProfile, getSupabaseError, isSupabaseConfigured, supabase } from '../lib/supabase'
 import { SystemAdminPortal } from './SystemAdminPortal'
+import { ComingSoon } from '../components/ComingSoon'
+import { LodgeDirectory, type DirectoryLodge } from './portal/LodgeDirectory'
+import { StatusPill } from '../components/StatusPill'
+import { shortId } from '../lib/format'
 import { ShellSkeleton, SkeletonCard, SkeletonRoomGrid, SkeletonTable } from '../components/Skeleton'
 import { Kpi } from '../components/Kpi'
 import { AuthLayout } from '../components/AuthLayout'
@@ -50,6 +54,19 @@ const roleLinks: Record<Role, { label: string; to: string; icon: typeof LayoutDa
     ['Risk monitor', '/tra/risk-monitor', ShieldAlert], ['Audits', '/tra/audits', ClipboardCheck],
     ['Reports', '/tra/reports', FileText]
   ].map(([label, to, icon]) => ({ label: String(label), to: String(to), icon: icon as typeof LayoutDashboard }))
+}
+
+const supportedBackendRoutes: Record<Role, string[]> = {
+  SYSTEM_ADMIN: [
+    '/admin/dashboard', '/admin/users', '/admin/approvals', '/admin/lodges',
+    '/admin/government', '/admin/tra', '/admin/permissions', '/admin/locations',
+    '/admin/app-management', '/admin/integrations', '/admin/notifications',
+    '/admin/audit-logs', '/admin/system-health', '/admin/settings'
+  ],
+  RECEPTIONIST: ['/reception/dashboard', '/reception/rooms', '/reception/ledger', '/reception/payments', '/reception/reservations', '/reception/shift'],
+  LODGE_OWNER: ['/owner/dashboard', '/owner/guest-ledger', '/owner/revenue', '/owner/staff'],
+  COUNCIL_OFFICER: ['/council/dashboard', '/council/lodges'],
+  TRA_OFFICER: ['/tra/dashboard', '/tra/taxpayers']
 }
 
 const roleHome: Record<Role, string> = {
@@ -225,7 +242,10 @@ function ProtectedLayout({ allowed }: { allowed: Role[] }) {
       {menuOpen && <button className="backdrop" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
       <aside className={menuOpen ? 'sidebar open' : 'sidebar'}>
         <div className="brand sidebar-brand"><span className="brand-mark">LL</span><div><b>LodgeLedger</b><em>TZ</em></div><button className="icon-button close-menu" onClick={() => setMenuOpen(false)}><X size={18} /></button></div>
-        <nav>{localizedLinks.map(({ label, to, icon: Icon }) => <button key={to} className={location.pathname === to ? 'nav-link active' : 'nav-link'} onClick={() => { navigate(to); setMenuOpen(false) }}><Icon size={18} /><span>{label}</span></button>)}</nav>
+        <nav>{localizedLinks.map(({ label, to, icon: Icon }) => {
+          const connected = !isSupabaseConfigured || to === '/owner/onboarding' || (role !== null && supportedBackendRoutes[role].includes(to))
+          return <button key={to} className={location.pathname === to ? 'nav-link active' : 'nav-link'} onClick={() => { navigate(to); setMenuOpen(false) }}><Icon size={18} /><span>{label}</span>{!connected && <em className="soon-tag">Soon</em>}</button>
+        })}</nav>
         <div className="sidebar-foot"><span className="status-dot" /> Authenticated workspace</div>
       </aside>
       <main className="workspace">
@@ -405,20 +425,8 @@ function PortalPage() {
   if (!backendMode || !role) {
     return <article className="panel"><h2>Supabase is required</h2><p>Sign in with an authorized account to view live records.</p></article>
   }
-  const supportedBackendRoutes: Record<Role, string[]> = {
-    SYSTEM_ADMIN: [
-      '/admin/dashboard', '/admin/users', '/admin/approvals', '/admin/lodges',
-      '/admin/government', '/admin/tra', '/admin/permissions', '/admin/locations',
-      '/admin/app-management', '/admin/integrations', '/admin/notifications',
-      '/admin/audit-logs', '/admin/system-health', '/admin/settings'
-    ],
-    RECEPTIONIST: ['/reception/dashboard', '/reception/rooms', '/reception/ledger', '/reception/payments', '/reception/reservations', '/reception/shift'],
-    LODGE_OWNER: ['/owner/dashboard', '/owner/guest-ledger', '/owner/revenue', '/owner/staff'],
-    COUNCIL_OFFICER: ['/council/dashboard', '/council/lodges'],
-    TRA_OFFICER: ['/tra/dashboard', '/tra/taxpayers']
-  }
   if (backendMode && role && !supportedBackendRoutes[role].includes(location.pathname)) {
-    return <article className="panel"><h2>This module is not connected yet</h2><p>The provided backend package does not include this workflow.</p></article>
+    return <ComingSoon title="Not connected yet" description="This page will show live lodge data once it is connected. Nothing here is out of date." />
   }
 
   if (location.pathname.endsWith('/rooms') && role === 'RECEPTIONIST') {
@@ -457,7 +465,7 @@ function PortalPage() {
       {operationError && <p className="form-error" role="alert">{operationError}</p>}
       {dbRoomsQuery.isPending ? <SkeletonRoomGrid /> : <div className="room-grid">{remoteRooms.map((room) => {
         const stay = remoteStays.find((item) => item.room_id === room.id && !item.check_out)
-        return <article className="room-card" key={room.id}><div className="room-card-head"><span>{room.number}</span><span className={`status ${room.status.toLowerCase().replaceAll(' ', '-')}`}>{room.status}</span></div><p>{room.room_type}</p><strong>{formatTZS(Number(room.rate) * 100)}</strong><small>per night</small><button disabled={dbStaysQuery.isPending} onClick={() => void setRemoteRoomAction(room, stay)}>{stay ? 'Check out' : room.status === 'Needs Cleaning' ? 'Mark clean' : room.status === 'Available' ? 'Check in' : 'Unavailable'}</button></article>
+        return <article className="room-card" key={room.id}><div className="room-card-head"><span>{room.number}</span><StatusPill value={room.status} /></div><p>{room.room_type}</p><strong>{formatTZS(Number(room.rate) * 100)}</strong><small>per night</small><button disabled={dbStaysQuery.isPending} onClick={() => void setRemoteRoomAction(room, stay)}>{stay ? 'Check out' : room.status === 'Needs Cleaning' ? 'Mark clean' : room.status === 'Available' ? 'Check in' : 'Unavailable'}</button></article>
       })}</div>}
       {selectedDbRoom && <SupabaseCheckInDrawer room={selectedDbRoom} onClose={() => setSelectedRoom(null)} onComplete={async () => {
         setSelectedRoom(null)
@@ -472,10 +480,13 @@ function PortalPage() {
   }
 
   if (location.pathname.includes('/lodges') || location.pathname.includes('/taxpayers')) {
-    return <article className="panel"><div className="panel-head"><h2>{role === 'TRA_OFFICER' ? 'Taxpayer directory' : 'Registered lodges'}</h2></div>
-      {dbLodgesQuery.error && <p className="form-error" role="alert">{getSupabaseError(dbLodgesQuery.error)}</p>}
-      {dbLodgesQuery.isPending ? <SkeletonTable columns={4} /> : <div className="table-wrap"><table><thead><tr><th>Business</th><th>TIN</th><th>Jurisdiction</th><th>License</th></tr></thead><tbody>{(dbLodgesQuery.data ?? []).map((item) => <tr key={item.id}><td><b>{item.name}</b></td><td>{item.tin}</td><td>{item.ward}, {item.council}</td><td>{item.license_no}</td></tr>)}</tbody></table></div>}
-    </article>
+    return <LodgeDirectory
+      title={role === 'TRA_OFFICER' ? 'Taxpayer directory' : 'Registered lodges'}
+      noun={role === 'TRA_OFFICER' ? 'taxpayers' : 'lodges'}
+      lodges={dbLodgesQuery.data as DirectoryLodge[] | undefined}
+      pending={dbLodgesQuery.isPending}
+      error={dbLodgesQuery.error ? getSupabaseError(dbLodgesQuery.error) : null}
+    />
   }
 
   if (location.pathname.endsWith('/ledger') || location.pathname.endsWith('/guest-ledger') || location.pathname.endsWith('/receipts') || location.pathname.endsWith('/payments')) {
@@ -494,7 +505,7 @@ function PortalPage() {
         {dbStaysQuery.isPending ? <SkeletonTable columns={7} /> : <div className="table-wrap"><table><thead><tr><th>Guest</th><th>Room ID</th><th>Nights</th><th>Payment method</th><th>Booked value</th><th>Paid</th><th>Status</th></tr></thead><tbody>{(dbStaysQuery.data ?? []).map((stay) => {
           const guest = guestNames.get(stay.guest_id)
           const payment = paymentsByStay.get(stay.id)
-          return <tr key={stay.id}><td><b>{role === 'RECEPTIONIST' ? guest?.full_name ?? 'Guest record' : 'Guest identity restricted'}</b>{role === 'RECEPTIONIST' && guest?.nationality && <small>{guest.nationality}</small>}</td><td>{stay.room_id.slice(0, 8)}</td><td>{stay.nights}</td><td>{payment?.methods.size ? [...payment.methods].join(', ') : 'Not paid'}</td><td>{formatTZS(Number(stay.rate) * Number(stay.nights) * 100)}</td><td>{formatTZS((payment?.amount ?? 0) * 100)}</td><td><span className={stay.check_out ? 'status needs-cleaning' : 'status occupied'}>{stay.check_out ? 'Checked out' : 'Active'}</span></td></tr>
+          return <tr key={stay.id}><td><b>{role === 'RECEPTIONIST' ? guest?.full_name ?? 'Guest record' : 'Guest identity restricted'}</b>{role === 'RECEPTIONIST' && guest?.nationality && <small>{guest.nationality}</small>}</td><td><span title={stay.room_id}>{shortId(stay.room_id)}</span></td><td>{stay.nights}</td><td>{payment?.methods.size ? [...payment.methods].join(', ') : 'Not paid'}</td><td>{formatTZS(Number(stay.rate) * Number(stay.nights) * 100)}</td><td>{formatTZS((payment?.amount ?? 0) * 100)}</td><td><span className={stay.check_out ? 'status needs-cleaning' : 'status occupied'}>{stay.check_out ? 'Checked out' : 'Active'}</span></td></tr>
         })}</tbody></table></div>}
       </article>
     }
@@ -536,7 +547,7 @@ function PortalPage() {
     if (dashboardQuery.error) return <p className="form-error" role="alert">{getSupabaseError(dashboardQuery.error)}</p>
     return <><div className="kpi-grid"><Kpi label="Monthly booked turnover" value={formatTZS(Number(row?.booked_turnover ?? 0) * 100)} /><Kpi label="Cash collected" value={formatTZS(Number(row?.cash_collected ?? 0) * 100)} /><Kpi label="Occupancy" value={`${row?.rooms ? Math.round(Number(row.occupied) / Number(row.rooms) * 100) : 0}%`} /><Kpi label="Active stays" value={String(row?.occupied ?? 0)} /><Kpi label="Guest nights" value={String(row?.booked_nights ?? 0)} /><Kpi label="Tax calculations" value="Not configured" note="Requires verified statutory rules" /></div><article className="panel"><div className="panel-head"><h2>Monthly operational summary</h2><span className="status active-status">Supabase data</span></div><p>Booked turnover and collected payments are separate measures. Government obligations are not calculated or submitted.</p></article></>
   }
-  return <article className="panel"><h2>Module not connected</h2><p>This workflow is not connected to the live database yet.</p></article>
+  return <ComingSoon title="Not connected yet" description="This page will show live lodge data once it is connected." />
 }
 
 function SupabaseReservationsPage({ lodgeId, rooms }: { lodgeId: string; rooms: SupabaseRoom[] }) {
