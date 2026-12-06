@@ -20,6 +20,7 @@ import { AuthLayout } from '../components/AuthLayout'
 import { PasswordField, SelectField, SubmitButton, TextField } from '../components/FormField'
 import { Drawer } from '../components/Drawer'
 import { OwnerOnboardingPage, OwnerStaffPage, SetPasswordPage } from './OwnerRegistration'
+import { ReceiptsPage, ReceptionPaymentsPage } from './reception/PaymentCollection'
 
 const roleLinks: Record<Role, { label: string; to: string; icon: typeof LayoutDashboard }[]> = {
   SYSTEM_ADMIN: [
@@ -64,7 +65,7 @@ const supportedBackendRoutes: Record<Role, string[]> = {
     '/admin/app-management', '/admin/integrations', '/admin/notifications',
     '/admin/audit-logs', '/admin/system-health', '/admin/settings'
   ],
-  RECEPTIONIST: ['/reception/dashboard', '/reception/rooms', '/reception/ledger', '/reception/payments', '/reception/reservations', '/reception/shift'],
+  RECEPTIONIST: ['/reception/dashboard', '/reception/rooms', '/reception/ledger', '/reception/payments', '/reception/receipts', '/reception/reservations', '/reception/shift'],
   LODGE_OWNER: ['/owner/dashboard', '/owner/guest-ledger', '/owner/revenue', '/owner/staff'],
   COUNCIL_OFFICER: ['/council/dashboard', '/council/lodges'],
   TRA_OFFICER: ['/tra/dashboard', '/tra/taxpayers']
@@ -493,6 +494,13 @@ function PortalPage() {
       pending={dbLodgesQuery.isPending}
       error={dbLodgesQuery.error ? getSupabaseError(dbLodgesQuery.error) : null}
     />
+  }
+
+  if (backendMode && role === 'RECEPTIONIST' && location.pathname === '/reception/payments') {
+    return <ReceptionPaymentsPage lodgeId={lodgeId} />
+  }
+  if (backendMode && role === 'RECEPTIONIST' && location.pathname === '/reception/receipts') {
+    return <ReceiptsPage lodgeId={lodgeId} />
   }
 
   if (location.pathname.endsWith('/ledger') || location.pathname.endsWith('/guest-ledger') || location.pathname.endsWith('/receipts') || location.pathname.endsWith('/payments')) {

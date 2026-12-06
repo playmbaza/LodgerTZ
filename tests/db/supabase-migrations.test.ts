@@ -398,6 +398,38 @@ describe('Supabase migrations and access controls', () => {
     const checkIn = await database.query<{ stay_id: string; payment_id: string }>(checkInSql)
     const repeatedCheckIn = await database.query<{ stay_id: string; payment_id: string }>(checkInSql)
     expect(repeatedCheckIn.rows[0]).toEqual(checkIn.rows[0])
+
+    const collectionStayId = checkIn.rows[0].stay_id
+    const balanceRow = await database.query<{ balance: number }>(`
+      select (s.rate * s.nights - coalesce((select sum(p.amount) from public.payments p where p.stay_id = s.id), 0))::int as balance
+      from public.stays s where s.id = $1
+    `, [collectionStayId])
+    const balanceDue = balanceRow.rows[0].balance
+    expect(balanceDue).toBeGreaterThan(1)
+    const partialSql = `select public.record_partial_payment('${collectionStayId}', 1, 'M-Pesa', '40000000-0000-4000-8000-000000000021') as id`
+    const partialPayment = await database.query<{ id: string }>(partialSql)
+    const retriedPartial = await database.query<{ id: string }>(partialSql)
+    expect(retriedPartial.rows[0].id).toBe(partialPayment.rows[0].id)
+    const settlingSql = `select public.record_partial_payment('${collectionStayId}', ${balanceDue - 1}, 'Bank transfer', '40000000-0000-4000-8000-000000000022') as id`
+    const settlingPayment = await database.query<{ id: string }>(settlingSql)
+    const retriedSettling = await database.query<{ id: string }>(settlingSql)
+    expect(retriedSettling.rows[0].id).toBe(settlingPayment.rows[0].id)
+    await expectSqlError(database, `
+      select public.record_partial_payment('${collectionStayId}', 1, 'M-Pesa', '40000000-0000-4000-8000-000000000023')
+    `, 'no outstanding balance')
+    await expectSqlError(database, `
+      select public.record_partial_payment('${collectionStayId}', 2, 'Bank transfer', '40000000-0000-4000-8000-000000000022')
+    `, 'Request id was already used')
+
+    const receiptSql = `select public.create_internal_receipt('${checkIn.rows[0].payment_id}', '40000000-0000-4000-8000-000000000024') as id`
+    const collectionReceipt = await database.query<{ id: string }>(receiptSql)
+    const retriedCollectionReceipt = await database.query<{ id: string }>(receiptSql)
+    expect(retriedCollectionReceipt.rows[0].id).toBe(collectionReceipt.rows[0].id)
+    const receiptCode = await database.query<{ receipt_code: string }>(`
+      select receipt_code from public.receipts where id = $1
+    `, [collectionReceipt.rows[0].id])
+    expect(receiptCode.rows[0].receipt_code).toMatch(/^INTERNAL-[0-9A-F]{10}$/)
+
     const stay = await database.query<{ expected_out: Date }>(`
       select expected_out from public.stays where id = $1
     `, [checkIn.rows[0].stay_id])
@@ -468,10 +500,14 @@ describe('Supabase migrations and access controls', () => {
     const financialLedger = await database.query<{ entry_type: string; amount: number }>(`
       select entry_type, amount from public.revenue_ledger order by entry_type
     `)
-    expect(financialLedger.rows.map((row) => [row.entry_type, Number(row.amount)])).toEqual([
-      ['EXPENSE', -250],
-      ['PAYMENT', 1000]
-    ])
+    const paymentsTotal = await database.query<{ total: number }>(`
+      select coalesce(sum(amount), 0)::int as total from public.payments
+    `)
+    const ledgerPaymentTotal = financialLedger.rows
+      .filter((row) => row.entry_type === 'PAYMENT')
+      .reduce((sum, row) => sum + Number(row.amount), 0)
+    expect(financialLedger.rows.filter((row) => row.entry_type === 'EXPENSE').map((row) => Number(row.amount))).toEqual([-250])
+    expect(ledgerPaymentTotal).toBe(paymentsTotal.rows[0].total)
     await database.query(`
       insert into storage.objects(bucket_id, name)
       values ('lodge-documents', '${ids.lodgeOne}/test-document.pdf')

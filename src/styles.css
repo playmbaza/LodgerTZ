@@ -333,3 +333,23 @@ code{font-family:var(--font-mono);font-size:12px;color:var(--text-muted)}
 .coming-soon .panel-title{margin:0}
 .lodge-picker{display:grid;gap:6px;max-width:360px;font-size:13px;font-weight:500;margin-bottom:12px}
 .lodge-picker select{width:100%;padding:9px 12px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--surface);color:var(--text);font-size:14px}
+
+/* Reception payments and receipts */
+.drawer-note{margin:0 0 12px;color:var(--text-muted);font-size:14px}
+.receipt-print-area{margin-top:12px;padding:20px;border:1px solid #d6d6d6;border-radius:12px;background:#ffffff;color:#111111;font-size:14px}
+.receipt-head{text-align:center;border-bottom:1px dashed #b5b5b5;padding-bottom:12px;margin-bottom:12px}
+.receipt-head p{margin:0}
+.receipt-lodge{font-weight:700;font-size:16px}
+.receipt-title{color:#555555;text-transform:uppercase;letter-spacing:.08em;font-size:12px;margin-top:4px!important}
+.receipt-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:700;margin-top:6px!important}
+.receipt-lines{display:grid;gap:6px;margin:0}
+.receipt-lines div{display:flex;justify-content:space-between;gap:12px}
+.receipt-lines dt{color:#555555}
+.receipt-lines dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.receipt-amount{display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid #111111;font-weight:700}
+.receipt-foot{margin-top:14px;color:#555555;font-size:12px;text-align:center}
+@media print{
+  body *{visibility:hidden!important}
+  .receipt-print-area,.receipt-print-area *{visibility:visible!important}
+  .receipt-print-area{position:fixed;inset:0;margin:0;padding:12mm;border:0;border-radius:0;box-shadow:none}
+}
