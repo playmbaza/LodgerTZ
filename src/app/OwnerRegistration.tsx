@@ -1,3 +1,4 @@
+import { JurisdictionFields } from '../components/JurisdictionFields'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -354,22 +355,12 @@ export function OwnerOnboardingPage() {
         <label>Owner name<input name="ownerName" required minLength={2} maxLength={200} defaultValue={application?.owner_name ?? ''} /></label>
         <label>Phone<input name="phone" type="tel" required minLength={5} maxLength={32} defaultValue={application?.phone ?? ''} /></label>
         <label>Lodge name<input name="lodgeName" required minLength={2} maxLength={200} defaultValue={application?.lodge_name ?? ''} /></label>
-        <label>Region<select value={selectedRegion} required onChange={(event) => {
-          setSelectedRegion(event.currentTarget.value)
-          setSelectedDistrict('')
-          setSelectedCouncil('')
-          setSelectedWard('')
-        }}><option value="" disabled>Select region</option>{(jurisdictionsQuery.data ?? []).filter((item) => item.level === 'REGION').map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        <label>District<select value={selectedDistrict} required disabled={!selectedRegion} onChange={(event) => {
-          setSelectedDistrict(event.currentTarget.value)
-          setSelectedCouncil('')
-          setSelectedWard('')
-        }}><option value="" disabled>Select district</option>{(jurisdictionsQuery.data ?? []).filter((item) => item.parent_id === selectedRegion && item.level === 'DISTRICT').map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        <label>Council<select value={selectedCouncil} required disabled={!selectedDistrict} onChange={(event) => {
-          setSelectedCouncil(event.currentTarget.value)
-          setSelectedWard('')
-        }}><option value="" disabled>Select council</option>{(jurisdictionsQuery.data ?? []).filter((item) => item.parent_id === selectedDistrict && item.level === 'COUNCIL').map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        <label>Ward<select value={selectedWard} required disabled={!selectedCouncil} onChange={(event) => setSelectedWard(event.currentTarget.value)}><option value="" disabled>Select ward</option>{(jurisdictionsQuery.data ?? []).filter((item) => item.parent_id === selectedCouncil && item.level === 'WARD').map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <JurisdictionFields rows={jurisdictionsQuery.data ?? []} value={{ region: selectedRegion, district: selectedDistrict, council: selectedCouncil, ward: selectedWard }} onChange={value => {
+          setSelectedRegion(value.region)
+          setSelectedDistrict(value.district)
+          setSelectedCouncil(value.council)
+          setSelectedWard(value.ward)
+        }} />
         <label>Street / area<input name="street" maxLength={200} defaultValue={application?.street ?? ''} /></label>
         <label>TIN<input name="tin" inputMode="numeric" placeholder="123-456-789" pattern="[0-9]{3}-[0-9]{3}-[0-9]{3}" required defaultValue={application?.tin ?? ''} /></label>
         <label>Business license number<input name="licenseNo" required minLength={2} maxLength={100} defaultValue={application?.license_no ?? ''} /></label>
