@@ -10,6 +10,8 @@ import { formatTZS } from '../lib/money'
 import { fetchAuthProfile, getSupabaseError, isSupabaseConfigured, supabase } from '../lib/supabase'
 import { SystemAdminPortal } from './SystemAdminPortal'
 import { ShellSkeleton } from '../components/Skeleton'
+import { AuthLayout } from '../components/AuthLayout'
+import { PasswordField, SubmitButton, TextField } from '../components/FormField'
 import { OwnerOnboardingPage, OwnerRegistrationRequestPage, OwnerStaffPage, SetPasswordPage } from './OwnerRegistration'
 
 const roleLinks: Record<Role, { label: string; to: string; icon: typeof LayoutDashboard }[]> = {
@@ -62,7 +64,7 @@ function LoginPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [identifier, setIdentifier] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState<{ identifier?: string; password?: string }>({})
 
   const signIn = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -73,17 +75,19 @@ function LoginPage() {
       return
     }
     const form = new FormData(event.currentTarget)
-    const identifier = String(form.get('identifier') ?? '').trim()
+    const loginId = String(form.get('identifier') ?? '').trim()
     const password = String(form.get('password') ?? '')
-    if (!identifier || !password) {
-      setError('Enter your email or phone number and password.')
-      return
+    const nextErrors = {
+      identifier: loginId ? undefined : 'Enter your email or phone number.',
+      password: password ? undefined : 'Enter your password.'
     }
+    setFieldErrors(nextErrors)
+    if (nextErrors.identifier || nextErrors.password) return
     setBusy(true)
     try {
-      const credentials = identifier.includes('@')
-        ? { email: identifier, password }
-        : { phone: identifier, password }
+      const credentials = loginId.includes('@')
+        ? { email: loginId, password }
+        : { phone: loginId, password }
       const { data, error: loginError } = await supabase.auth.signInWithPassword(credentials)
       if (loginError) throw loginError
       if (!data.user) throw new Error('Authentication did not return a user.')
@@ -111,7 +115,7 @@ function LoginPage() {
       return
     }
     if (!identifier.trim().includes('@')) {
-      setError('Enter the account email address to request a password reset.')
+      setFieldErrors((prev) => ({ ...prev, identifier: 'Enter the account email address to reset your password.' }))
       return
     }
     try {
@@ -126,22 +130,39 @@ function LoginPage() {
   }
 
   return (
-    <main className="login-shell">
-      <section className="login-card">
-        <div className="brand"><span className="brand-mark">LL</span><div><b>LodgeLedger</b><em>TZ</em></div></div>
-        <p className="eyebrow">Hospitality operations and public revenue compliance</p>
-        <h1>Welcome back</h1>
-        <form onSubmit={signIn}>
-          <label>Email or phone number<input name="identifier" value={identifier} onChange={(event) => setIdentifier(event.target.value)} type="text" autoComplete="username" placeholder="+255 700 000 000" /></label>
-          <label>Password<div className="password-field"><input name="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="Enter password" /><button type="button" onClick={() => setShowPassword((v) => !v)}>{showPassword ? 'Hide' : 'Show'}</button></div></label>
-          <div className="login-options"><label className="checkbox"><input type="checkbox" /> Remember me</label><button type="button" className="link-button" onClick={sendPasswordReset}>Forgot password?</button></div>
-          <button className="primary wide" type="submit" disabled={busy || !isSupabaseConfigured}>{busy ? 'Signing in…' : 'Sign in'}</button>
-        </form>
-        {(error || authError) && <p className="form-error" role="alert">{error || authError}</p>}
-        <p><a href="/register">Register a lodge-owner account</a></p>
-        {!isSupabaseConfigured && <p className="form-error">Authentication is not configured. Contact your administrator.</p>}
-      </section>
-    </main>
+    <AuthLayout
+      title="Sign in"
+      footer={<>New lodge owner? <a href="/register">Request access</a></>}
+    >
+      {!isSupabaseConfigured && <p className="form-error" role="alert">Authentication is not configured. Contact your administrator.</p>}
+      <form className="auth-form" onSubmit={signIn} noValidate>
+        <TextField
+          name="identifier"
+          label="Email or phone number"
+          type="text"
+          autoComplete="username"
+          placeholder="you@example.com"
+          value={identifier}
+          onChange={(event) => { setIdentifier(event.target.value); if (fieldErrors.identifier) setFieldErrors((prev) => ({ ...prev, identifier: undefined })) }}
+          onBlur={(event) => setFieldErrors((prev) => ({ ...prev, identifier: event.target.value.trim() ? undefined : 'Enter your email or phone number.' }))}
+          error={fieldErrors.identifier}
+        />
+        <PasswordField
+          name="password"
+          label="Password"
+          autoComplete="current-password"
+          placeholder="Enter password"
+          onBlur={(event) => setFieldErrors((prev) => ({ ...prev, password: event.target.value ? undefined : 'Enter your password.' }))}
+          error={fieldErrors.password}
+        />
+        <div className="login-options">
+          <label className="checkbox"><input type="checkbox" /> Remember me</label>
+          <button type="button" className="link-button" onClick={() => void sendPasswordReset()}>Forgot password?</button>
+        </div>
+        <SubmitButton busy={busy} disabled={!isSupabaseConfigured} idle="Sign in" pending="Signing in…" />
+      </form>
+      {(error || authError) && <p className="form-error" role="alert">{error || authError}</p>}
+    </AuthLayout>
   )
 }
 

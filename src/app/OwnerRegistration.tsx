@@ -4,17 +4,26 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { getSupabaseError, fetchAuthProfile, supabase } from '../lib/supabase'
 import { useAppStore } from '../stores/appStore'
+import { AuthLayout } from '../components/AuthLayout'
+import { PasswordField, SubmitButton, TextField } from '../components/FormField'
 
 const requiredDocuments = [
   { kind: 'BUSINESS_LICENSE', label: 'Business license' },
   { kind: 'TIN_CERTIFICATE', label: 'TIN certificate' }
 ] as const
 
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const passwordPattern = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/
+
 export function OwnerRegistrationRequestPage() {
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState<{ fullName?: string; email?: string }>({})
+
+  const validateName = (value: string) => (value.trim().length >= 2 ? undefined : 'Enter your full name.')
+  const validateEmail = (value: string) => (emailPattern.test(value.trim()) ? undefined : 'Enter a valid email address.')
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -24,13 +33,18 @@ export function OwnerRegistrationRequestPage() {
     }
     const form = new FormData(event.currentTarget)
     const formElement = event.currentTarget
+    const fullName = String(form.get('fullName') ?? '').trim()
+    const email = String(form.get('email') ?? '').trim()
+    const nextErrors = { fullName: validateName(fullName), email: validateEmail(email) }
+    setFieldErrors(nextErrors)
+    if (nextErrors.fullName || nextErrors.email) return
     setBusy(true)
     setError(null)
     try {
       const { error: requestError } = await supabase.functions.invoke('owner-registration', {
         body: {
-          fullName: String(form.get('fullName') ?? '').trim(),
-          email: String(form.get('email') ?? '').trim(),
+          fullName,
+          email,
           phone: String(form.get('phone') ?? '').trim()
         }
       })
@@ -44,19 +58,48 @@ export function OwnerRegistrationRequestPage() {
     }
   }
 
-  return <main className="login-shell"><section className="login-card">
-    <div className="brand"><span className="brand-mark">LL</span><div><b>LodgeLedger</b><em>TZ</em></div></div>
-    <p className="eyebrow">Lodge owner access</p><h1>{t('ownerRegistration.requestTitle')}</h1>
-    <p>{t('ownerRegistration.requestDescription')}</p>
-    {submitted ? <p className="status active-status" role="status">If eligible, an invitation will be sent to that email address.</p> : <form onSubmit={(event) => void submit(event)}>
-      <label>{t('ownerRegistration.fullName')}<input name="fullName" autoComplete="name" required minLength={2} maxLength={120} /></label>
-      <label>{t('ownerRegistration.email')}<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
-      <label>{t('ownerRegistration.phone')}<input name="phone" type="tel" autoComplete="tel" maxLength={32} /></label>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      <button className="primary wide" type="submit" disabled={busy || !supabase}>{busy ? 'Submitting…' : t('ownerRegistration.requestInvite')}</button>
-    </form>}
-    <a href="/login">Return to sign in</a>
-  </section></main>
+  return (
+    <AuthLayout
+      title={t('ownerRegistration.requestTitle')}
+      description={t('ownerRegistration.requestDescription')}
+      footer={<a href="/login">Back to sign in</a>}
+    >
+      {submitted
+        ? <p className="form-success" role="status">If eligible, an invitation will be sent to that email address.</p>
+        : (
+          <form className="auth-form" onSubmit={(event) => void submit(event)} noValidate>
+            <TextField
+              name="fullName"
+              label={t('ownerRegistration.fullName')}
+              autoComplete="name"
+              maxLength={120}
+              onBlur={(event) => setFieldErrors((prev) => ({ ...prev, fullName: validateName(event.target.value) }))}
+              error={fieldErrors.fullName}
+            />
+            <TextField
+              name="email"
+              type="email"
+              label={t('ownerRegistration.email')}
+              autoComplete="email"
+              placeholder="you@example.com"
+              maxLength={254}
+              onBlur={(event) => setFieldErrors((prev) => ({ ...prev, email: validateEmail(event.target.value) }))}
+              error={fieldErrors.email}
+            />
+            <TextField
+              name="phone"
+              type="tel"
+              label={t('ownerRegistration.phone')}
+              autoComplete="tel"
+              placeholder="+255 700 000 000"
+              maxLength={32}
+            />
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <SubmitButton busy={busy} disabled={!supabase} idle={t('ownerRegistration.requestInvite')} pending="Submitting…" />
+          </form>
+        )}
+    </AuthLayout>
+  )
 }
 
 export function SetPasswordPage() {
@@ -65,6 +108,7 @@ export function SetPasswordPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [ready, setReady] = useState<boolean | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<{ password?: string; confirmation?: string }>({})
 
   useEffect(() => {
     let active = true
@@ -97,14 +141,12 @@ export function SetPasswordPage() {
     const values = new FormData(event.currentTarget)
     const password = String(values.get('password') ?? '')
     const confirmation = String(values.get('confirmation') ?? '')
-    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/.test(password)) {
-      setError('Use at least 8 characters with uppercase, lowercase, and a number.')
-      return
+    const nextErrors = {
+      password: passwordPattern.test(password) ? undefined : 'Use at least 8 characters with uppercase, lowercase, and a number.',
+      confirmation: password === confirmation ? undefined : 'The passwords do not match.'
     }
-    if (password !== confirmation) {
-      setError('The passwords do not match.')
-      return
-    }
+    setFieldErrors(nextErrors)
+    if (nextErrors.password || nextErrors.confirmation) return
     setBusy(true)
     setError(null)
     try {
@@ -129,18 +171,41 @@ export function SetPasswordPage() {
     }
   }
 
-  return <main className="login-shell"><section className="login-card">
-    <p className="eyebrow">Secure account setup</p><h1>Choose a password</h1>
-    {ready === null ? <p>Checking your invitation session…</p> : !ready
-      ? <p className="form-error" role="alert">Open this page from a valid LodgeLedger invitation link.</p>
-      : <form onSubmit={(event) => void submit(event)}>
-        <label>Password<input name="password" type="password" autoComplete="new-password" minLength={8} required /></label>
-        <label>Confirm password<input name="confirmation" type="password" autoComplete="new-password" minLength={8} required /></label>
-        {error && <p className="form-error" role="alert">{error}</p>}
-        <button className="primary wide" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Set password'}</button>
-      </form>}
-    {error && ready !== true && <p className="form-error" role="alert">{error}</p>}
-  </section></main>
+  return (
+    <AuthLayout
+      title="Set your password"
+      description="Choose a password for your LodgeLedger account."
+    >
+      {ready === null && <p className="auth-description" role="status">Checking your invitation…</p>}
+      {ready === false && <p className="form-error" role="alert">Open this page from a valid LodgeLedger invitation link.</p>}
+      {ready === true && (
+        <form className="auth-form" onSubmit={(event) => void submit(event)} noValidate>
+          <PasswordField
+            name="password"
+            label="New password"
+            autoComplete="new-password"
+            hint="At least 8 characters, with uppercase, lowercase, and a number."
+            onBlur={(event) => setFieldErrors((prev) => ({ ...prev, password: passwordPattern.test(event.target.value) ? undefined : 'Use at least 8 characters with uppercase, lowercase, and a number.' }))}
+            error={fieldErrors.password}
+          />
+          <PasswordField
+            name="confirmation"
+            label="Confirm password"
+            autoComplete="new-password"
+            onBlur={(event) => {
+              const passwordInput = event.currentTarget.form?.elements.namedItem('password') as HTMLInputElement | null
+              const matches = passwordInput?.value === event.target.value
+              setFieldErrors((prev) => ({ ...prev, confirmation: matches ? undefined : 'The passwords do not match.' }))
+            }}
+            error={fieldErrors.confirmation}
+          />
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <SubmitButton busy={busy} idle="Set password" pending="Saving…" />
+        </form>
+      )}
+      {error && ready !== true && <p className="form-error" role="alert">{error}</p>}
+    </AuthLayout>
+  )
 }
 
 export function OwnerOnboardingPage() {

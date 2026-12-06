@@ -5,6 +5,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { getSupabaseError, supabase } from '../lib/supabase'
 import { selectTotpFactor } from '../lib/mfa'
+import { AuthLayout } from '../components/AuthLayout'
+import { SubmitButton, TextField } from '../components/FormField'
 
 const adminSections = [
   ['dashboard', 'Dashboard'],
@@ -186,9 +188,7 @@ export function AdminMfaGate({ onVerified }: { onVerified: () => void }) {
     }
   }
 
-  return <main className="login-shell"><section className="login-card">
-    <p className="eyebrow">System administrator security</p>
-    <h1>Verify with MFA</h1>
+  return <AuthLayout title="Verify with MFA">
     {mode === 'loading' && <p>Checking your authenticator…</p>}
     {mode === 'error' && <p>Could not check the authenticator status. Refresh this page and try again.</p>}
     {mode === 'enrolling' && <p>Preparing a TOTP authenticator…</p>}
@@ -207,11 +207,18 @@ export function AdminMfaGate({ onVerified }: { onVerified: () => void }) {
       </>}
       {mode === 'verify' && <p>Enter the current code from your registered authenticator app.</p>}
       {mode === 'pending' && <p>Enter the current code from the authenticator app if you already scanned the pending QR code.</p>}
-      <label>Six-digit code<input value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" required /></label>
-      <button className="primary wide" type="submit" disabled={busy || code.length !== 6}>{busy ? 'Verifying…' : 'Verify and continue'}</button>
+      <TextField
+        label="Six-digit code"
+        value={code}
+        onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        required
+      />
+      <SubmitButton busy={busy} disabled={code.length !== 6} idle="Verify and continue" pending="Verifying…" />
     </form>}
     <ErrorMessage>{error}</ErrorMessage>
-  </section></main>
+  </AuthLayout>
 }
 
 export function SystemAdminPortal() {
