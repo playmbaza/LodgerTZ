@@ -1013,7 +1013,7 @@ export function SystemAdminPortal() {
       assignments={traQuery.data as TraAssignmentRow[] | undefined}
       assignmentsPending={traQuery.isPending}
       assignmentsError={traQuery.error ? getSupabaseError(traQuery.error) : null}
-      regions={(provisioningOptionsQuery.data?.jurisdictions ?? []).filter((row) => row.active && row.level === 'REGION').map((row) => ({ id: row.id, name: row.name }))}
+      regions={(provisioningOptionsQuery.data?.jurisdictions ?? []).filter((row) => row.active && row.level === 'REGION').map((row) => ({ id: row.id, name: row.name, districts: (provisioningOptionsQuery.data?.jurisdictions ?? []).filter((district) => district.active && district.level === 'DISTRICT' && district.parent_id === row.id).map((district) => ({ id: district.id, name: district.name })) }))}
       regionsPending={provisioningOptionsQuery.isPending}
       busy={settingBusy}
       onCreate={createTraOffice}
