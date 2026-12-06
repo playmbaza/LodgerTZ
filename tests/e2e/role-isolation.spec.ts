@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test('login has no demo accounts or fictional business records', async ({ page }) => {
   await page.goto('/login')
-  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Receptionist', exact: true })).toHaveCount(0)
   await expect(page.getByText('Quick demo login')).toHaveCount(0)
   await expect(page.getByText(/Mlimani View Lodge|Amina Said|DEMO-NIDA/)).toHaveCount(0)
