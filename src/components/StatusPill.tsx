@@ -2,8 +2,8 @@ import { humanize } from '../lib/format'
 
 type Tone = 'positive' | 'negative' | 'warning' | 'neutral'
 
-const positive = ['LIVE', 'ACTIVE', 'OK', 'HEALTHY', 'VERIFIED', 'AVAILABLE', 'APPROVED', 'COMPLETE', 'COMPLETED', 'REPORTING']
-const negative = ['SUSPENDED', 'DISABLED', 'FAILED', 'ERROR', 'REJECTED', 'DOWN', 'CRITICAL']
+const positive = ['LIVE', 'SUCCESS', 'SUCCEEDED', 'DELIVERED', 'RECEIVED', 'ACTIVE', 'OK', 'HEALTHY', 'VERIFIED', 'AVAILABLE', 'APPROVED', 'COMPLETE', 'COMPLETED', 'REPORTING']
+const negative = ['SUSPENDED', 'DISABLED', 'FAILED', 'ERROR', 'REJECTED', 'TIMEOUT', 'DOWN', 'CRITICAL']
 const warning = ['PENDING', 'PENDING_VERIFICATION', 'DEGRADED', 'WARNING', 'NEEDS_ATTENTION']
 
 function toneOf(value: string): Tone {

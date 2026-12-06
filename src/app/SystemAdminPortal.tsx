@@ -19,6 +19,7 @@ import { TraPage, type TraOfficeRow, type TraAssignmentRow } from './admin/TraPa
 import { LocationsPage, type JurisdictionRow } from './admin/LocationsPage'
 import { PermissionsPage } from './admin/PermissionsPage'
 import { NotificationsPage, type AnnouncementRow } from './admin/NotificationsPage'
+import { IntegrationsPage, type IntegrationEventRow } from './admin/IntegrationsPage'
 import { SettingEditor } from '../components/SettingEditor'
 import { humanize, shortId, targetLabel, formatSettingValue, settingKind } from '../lib/format'
 import { SkeletonKpiRow, SkeletonTable } from '../components/Skeleton'
@@ -1061,7 +1062,11 @@ export function SystemAdminPortal() {
       </Panel>}
     </>}
 
-    {section === 'integrations' && <DataTable title="Recorded integration events" error={integrationsQuery.error ? getSupabaseError(integrationsQuery.error) : null} pending={integrationsQuery.isPending} columns={['Provider', 'Status', 'Lodge ID', 'Recorded']} rows={(integrationsQuery.data ?? []).map((row) => [row.provider, row.status, row.lodge_id, formatDate(row.created_at)])} />}
+    {section === 'integrations' && <IntegrationsPage
+      events={integrationsQuery.data as IntegrationEventRow[] | undefined}
+      pending={integrationsQuery.isPending}
+      error={integrationsQuery.error ? getSupabaseError(integrationsQuery.error) : null}
+    />}
     {section === 'notifications' && <NotificationsPage
       announcements={announcementsQuery.data as AnnouncementRow[] | undefined}
       pending={announcementsQuery.isPending}
