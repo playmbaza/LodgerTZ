@@ -16,6 +16,7 @@ import { LodgesPage } from './admin/LodgesPage'
 import { ApprovalsPage, type ApplicationRow, type DocumentRow } from './admin/ApprovalsPage'
 import { GovernmentPage, type InstitutionRow, type OfficerAssignmentRow } from './admin/GovernmentPage'
 import { TraPage, type TraOfficeRow, type TraAssignmentRow } from './admin/TraPage'
+import { LocationsPage, type JurisdictionRow } from './admin/LocationsPage'
 import { SettingEditor } from '../components/SettingEditor'
 import { humanize, shortId, targetLabel, formatSettingValue, settingKind } from '../lib/format'
 import { SkeletonKpiRow, SkeletonTable } from '../components/Skeleton'
@@ -257,7 +258,6 @@ export function SystemAdminPortal() {
   const [invitationMessage, setInvitationMessage] = useState<string | null>(null)
   const invitationRequestId = useRef(crypto.randomUUID())
   const [inviteRole, setInviteRole] = useState<'RECEPTIONIST' | 'COUNCIL_OFFICER' | 'TRA_OFFICER'>('RECEPTIONIST')
-  const [jurisdictionLevel, setJurisdictionLevel] = useState('REGION')
 
   const dashboardQuery = useQuery({
     queryKey: ['admin-dashboard'],
@@ -679,10 +679,8 @@ export function SystemAdminPortal() {
     }
   }
 
-  const setJurisdictionActive = async (jurisdictionId: string, active: boolean) => {
-    if (!supabase) return
-    const reason = window.prompt(`Audit reason for ${active ? 'enabling' : 'disabling'} this jurisdiction:`)?.trim()
-    if (!reason) return
+  const setJurisdictionActive = async (jurisdictionId: string, active: boolean, reason: string): Promise<boolean> => {
+    if (!supabase) return false
     setSettingBusy(true)
     setSettingError(null)
     try {
@@ -695,8 +693,10 @@ export function SystemAdminPortal() {
       await queryClient.invalidateQueries({ queryKey: ['admin-locations'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-provisioning-options'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-audit-logs'] })
+      return true
     } catch (requestError) {
       setSettingError(getSupabaseError(requestError))
+      return false
     } finally {
       setSettingBusy(false)
     }
@@ -1024,43 +1024,18 @@ export function SystemAdminPortal() {
       const roles = (permissionsQuery.data?.roles ?? []).filter((assignment) => assignment.permission_key === permission.permission_key)
       return roles.length ? roles.map((assignment) => [permission.permission_key, permission.description, assignment.role]) : [[permission.permission_key, permission.description, '—']]
     })} /><DataTable title="Explicit user grants" error={permissionsQuery.error ? getSupabaseError(permissionsQuery.error) : null} pending={permissionsQuery.isPending} columns={['User ID', 'Permission', 'Granted by', 'Reason', 'Date']} rows={(permissionsQuery.data?.assigned ?? []).map((row) => [row.user_id, row.permission_key, row.granted_by, row.reason, formatDate(row.created_at)])} /></>}
-    {section === 'locations' && <>
-      <Panel title="Add a geographic jurisdiction">
-        <form onSubmit={(event) => void createJurisdiction(event)}><div className="form-grid">
-          <label>Level<select name="level" value={jurisdictionLevel} onChange={(event) => setJurisdictionLevel(event.target.value)}>
-            <option value="REGION">Region</option><option value="DISTRICT">District</option>
-            <option value="COUNCIL">Council</option><option value="WARD">Ward</option>
-          </select></label>
-          {jurisdictionLevel !== 'REGION' && <label>Parent jurisdiction<select name="parent" required defaultValue="">
-            <option value="" disabled>Select parent</option>
-            {(locationsQuery.data ?? []).filter((row) => row.active && row.level === ({
-              DISTRICT: 'REGION', COUNCIL: 'DISTRICT', WARD: 'COUNCIL'
-            }[jurisdictionLevel])).map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
-          </select></label>}
-          {jurisdictionLevel === 'REGION' && <input type="hidden" name="parent" value="" />}
-          <label>Name<input name="name" required minLength={1} maxLength={120} /></label>
-          <label>Code (optional)<input name="code" maxLength={120} /></label>
-          <label>Audit reason<input name="reason" required minLength={3} maxLength={500} /></label>
-        </div><button className="primary" type="submit" disabled={settingBusy || locationsQuery.isPending}>Create jurisdiction</button></form>
-      </Panel>
-      <Panel title="Map an existing lodge to an active ward">
-        <p>Assignments are accepted only when the lodge's recorded region, district, council, and ward match the active hierarchy.</p>
-        <form onSubmit={(event) => void assignLodgeJurisdiction(event)}><div className="form-grid">
-          <label>Active lodge<select name="lodge" required defaultValue=""><option value="" disabled>Select lodge</option>
-            {(provisioningOptionsQuery.data?.lodges ?? []).map((lodge) => <option key={lodge.id} value={lodge.id}>{lodge.name} · {lodge.ward}</option>)}
-          </select></label>
-          <label>Ward<select name="jurisdiction" required defaultValue=""><option value="" disabled>Select ward</option>
-            {(provisioningOptionsQuery.data?.jurisdictions ?? []).filter((row) => row.active && row.level === 'WARD')
-              .map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
-          </select></label>
-          <label>Audit reason<input name="reason" required minLength={3} maxLength={500} /></label>
-        </div><button className="primary" type="submit" disabled={settingBusy || provisioningOptionsQuery.isPending}>Assign jurisdiction</button></form>
-      </Panel>
-      <DataTable title="Geographic jurisdiction hierarchy" error={locationsQuery.error ? getSupabaseError(locationsQuery.error) : null} pending={locationsQuery.isPending} columns={['Level', 'Name', 'Code', 'Parent ID', 'Active', 'Action']} rows={(locationsQuery.data ?? []).map((row) => [
-        row.level, row.name, row.code ?? '—', row.parent_id ?? '—', String(row.active),
-        <button className="secondary" type="button" disabled={settingBusy} onClick={() => void setJurisdictionActive(row.id, !row.active)}>{row.active ? 'Disable' : 'Enable'}</button>
-      ])} />
-    </>}
+    {section === 'locations' && <LocationsPage
+      locations={locationsQuery.data as JurisdictionRow[] | undefined}
+      locationsPending={locationsQuery.isPending}
+      locationsError={locationsQuery.error ? getSupabaseError(locationsQuery.error) : null}
+      lodges={(provisioningOptionsQuery.data?.lodges ?? []).map((lodge) => ({ id: lodge.id, name: lodge.name, ward: lodge.ward ?? null }))}
+      wards={(provisioningOptionsQuery.data?.jurisdictions ?? []).filter((row) => row.active && row.level === 'WARD').map((row) => ({ id: row.id, name: row.name }))}
+      optionsPending={provisioningOptionsQuery.isPending}
+      busy={settingBusy}
+      onCreate={createJurisdiction}
+      onAssignLodge={assignLodgeJurisdiction}
+      onSetActive={setJurisdictionActive}
+    />}
 
     {(section === 'settings' || section === 'app-management') && <>
       <Panel title="Application settings">
