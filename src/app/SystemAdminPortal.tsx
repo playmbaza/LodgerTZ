@@ -9,6 +9,21 @@ import { AuthLayout } from '../components/AuthLayout'
 import { SubmitButton, TextField } from '../components/FormField'
 import { Kpi } from '../components/Kpi'
 import { EmptyState } from '../components/EmptyState'
+import { StatusPill } from '../components/StatusPill'
+import { Drawer } from '../components/Drawer'
+import { Search } from 'lucide-react'
+import { LodgesPage } from './admin/LodgesPage'
+import { ApprovalsPage, type ApplicationRow, type DocumentRow } from './admin/ApprovalsPage'
+import { GovernmentPage, type InstitutionRow, type OfficerAssignmentRow } from './admin/GovernmentPage'
+import { TraPage, type TraOfficeRow, type TraAssignmentRow } from './admin/TraPage'
+import { LocationsPage, type JurisdictionRow } from './admin/LocationsPage'
+import { PermissionsPage } from './admin/PermissionsPage'
+import { NotificationsPage, type AnnouncementRow } from './admin/NotificationsPage'
+import { IntegrationsPage, type IntegrationEventRow } from './admin/IntegrationsPage'
+import { AuditLogsPage, type AuditRow } from './admin/AuditLogsPage'
+import { SystemHealthPage, type HealthEventRow } from './admin/SystemHealthPage'
+import { SettingsPage, type SettingRow, type FlagRow } from './admin/SettingsPage'
+import { humanize, shortId, targetLabel } from '../lib/format'
 import { SkeletonKpiRow, SkeletonTable } from '../components/Skeleton'
 
 const adminSections = [
@@ -60,6 +75,13 @@ type Json = string | number | boolean | null | { [key: string]: Json | undefined
 
 function formatDate(value: string | null) {
   return value ? new Date(value).toLocaleString() : '—'
+}
+
+function initialsOf(name: string | null | undefined, email: string | null | undefined) {
+  const source = (name ?? email ?? '?').trim()
+  const parts = source.split(/\s+/).filter(Boolean)
+  const letters = parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : source.slice(0, 2)
+  return letters.toUpperCase()
 }
 
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
@@ -235,17 +257,12 @@ export function SystemAdminPortal() {
   const [userAction, setUserAction] = useState<{ id: string; name: string; status: string } | null>(null)
   const [userReason, setUserReason] = useState('')
   const [userConfirmed, setUserConfirmed] = useState(false)
-  const [selectedApplication, setSelectedApplication] = useState<string | null>(null)
-  const [applicationDecision, setApplicationDecision] = useState<'APPROVE' | 'REJECT' | 'NEEDS_CORRECTION' | null>(null)
-  const [applicationReason, setApplicationReason] = useState('')
-  const [applicationConfirmed, setApplicationConfirmed] = useState(false)
   const [settingError, setSettingError] = useState<string | null>(null)
   const [settingBusy, setSettingBusy] = useState(false)
   const [announcementBusy, setAnnouncementBusy] = useState(false)
   const [invitationMessage, setInvitationMessage] = useState<string | null>(null)
   const invitationRequestId = useRef(crypto.randomUUID())
   const [inviteRole, setInviteRole] = useState<'RECEPTIONIST' | 'COUNCIL_OFFICER' | 'TRA_OFFICER'>('RECEPTIONIST')
-  const [jurisdictionLevel, setJurisdictionLevel] = useState('REGION')
 
   const dashboardQuery = useQuery({
     queryKey: ['admin-dashboard'],
@@ -597,10 +614,8 @@ export function SystemAdminPortal() {
     }
   }
 
-  const setInstitutionStatus = async (institutionId: string, verified: boolean, active: boolean) => {
-    if (!supabase) return
-    const reason = window.prompt(`Audit reason for ${active ? 'enabling' : 'disabling'} this institution:`)?.trim()
-    if (!reason) return
+  const setInstitutionStatus = async (institutionId: string, verified: boolean, active: boolean, reason: string): Promise<boolean> => {
+    if (!supabase) return false
     setSettingBusy(true)
     setSettingError(null)
     try {
@@ -614,8 +629,10 @@ export function SystemAdminPortal() {
       await queryClient.invalidateQueries({ queryKey: ['admin-government-institutions'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-provisioning-options'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-audit-logs'] })
+      return true
     } catch (requestError) {
       setSettingError(getSupabaseError(requestError))
+      return false
     } finally {
       setSettingBusy(false)
     }
@@ -644,10 +661,8 @@ export function SystemAdminPortal() {
     }
   }
 
-  const setTraOfficeActive = async (officeId: string, active: boolean) => {
-    if (!supabase) return
-    const reason = window.prompt(`Audit reason for ${active ? 'enabling' : 'disabling'} this TRA office:`)?.trim()
-    if (!reason) return
+  const setTraOfficeActive = async (officeId: string, active: boolean, reason: string): Promise<boolean> => {
+    if (!supabase) return false
     setSettingBusy(true)
     setSettingError(null)
     try {
@@ -660,17 +675,17 @@ export function SystemAdminPortal() {
       await queryClient.invalidateQueries({ queryKey: ['admin-tra-offices'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-provisioning-options'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-audit-logs'] })
+      return true
     } catch (requestError) {
       setSettingError(getSupabaseError(requestError))
+      return false
     } finally {
       setSettingBusy(false)
     }
   }
 
-  const setJurisdictionActive = async (jurisdictionId: string, active: boolean) => {
-    if (!supabase) return
-    const reason = window.prompt(`Audit reason for ${active ? 'enabling' : 'disabling'} this jurisdiction:`)?.trim()
-    if (!reason) return
+  const setJurisdictionActive = async (jurisdictionId: string, active: boolean, reason: string): Promise<boolean> => {
+    if (!supabase) return false
     setSettingBusy(true)
     setSettingError(null)
     try {
@@ -683,8 +698,10 @@ export function SystemAdminPortal() {
       await queryClient.invalidateQueries({ queryKey: ['admin-locations'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-provisioning-options'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-audit-logs'] })
+      return true
     } catch (requestError) {
       setSettingError(getSupabaseError(requestError))
+      return false
     } finally {
       setSettingBusy(false)
     }
@@ -715,34 +732,36 @@ export function SystemAdminPortal() {
     }
   }
 
-  const decideApplication = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!supabase || !selectedApplication || !applicationDecision || !applicationReason.trim() || !applicationConfirmed) return
+  const decideApplication = async (applicationId: string, decision: 'APPROVE' | 'REJECT' | 'NEEDS_CORRECTION', reason: string): Promise<boolean> => {
+    if (!supabase) return false
     setSettingBusy(true)
     setSettingError(null)
     try {
       const { error } = await supabase.rpc('review_owner_application', {
-        p_application_id: selectedApplication,
-        p_decision: applicationDecision,
-        p_reason: applicationReason.trim()
+        p_application_id: applicationId,
+        p_decision: decision,
+        p_reason: reason
       })
       if (error) throw error
-      setSelectedApplication(null)
-      setApplicationDecision(null)
-      setApplicationReason('')
-      setApplicationConfirmed(false)
       await invalidateAdmin()
+      return true
     } catch (requestError) {
       setSettingError(getSupabaseError(requestError))
+      return false
     } finally {
       setSettingBusy(false)
     }
   }
 
-  const reviewDocument = async (documentId: string, status: 'VERIFIED' | 'REJECTED') => {
+  const openDocument = async (objectName: string) => {
     if (!supabase) return
-    const reason = window.prompt(`Audit reason for ${status.toLowerCase()} decision:`)?.trim()
-    if (!reason) return
+    const { data, error } = await supabase.storage.from('owner-registration-documents').createSignedUrl(objectName, 60)
+    if (error) setSettingError(getSupabaseError(error))
+    else window.open(data.signedUrl, '_blank', 'noopener,noreferrer')
+  }
+
+  const reviewDocument = async (documentId: string, status: 'VERIFIED' | 'REJECTED', reason: string): Promise<boolean> => {
+    if (!supabase) return false
     setSettingBusy(true)
     setSettingError(null)
     try {
@@ -754,37 +773,23 @@ export function SystemAdminPortal() {
       if (error) throw error
       await queryClient.invalidateQueries({ queryKey: ['admin-business-documents'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-audit-logs'] })
+      return true
     } catch (requestError) {
       setSettingError(getSupabaseError(requestError))
+      return false
     } finally {
       setSettingBusy(false)
     }
   }
 
-  const updateSetting = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
+  const saveSetting = async (key: string, next: unknown, reason: string) => {
     if (!supabase) return
-    const values = new FormData(event.currentTarget)
-    const key = String(values.get('key') ?? '')
-    const text = String(values.get('value') ?? '')
-    const reason = String(values.get('reason') ?? '').trim()
-    let value: Json
-    try {
-      value = JSON.parse(text)
-    } catch {
-      setSettingError('Enter a valid JSON value, such as true, 60, "en", or ["en","sw"].')
-      return
-    }
-    if (!reason) {
-      setSettingError('Enter an audit reason for this setting change.')
-      return
-    }
     setSettingBusy(true)
     setSettingError(null)
     try {
       const { error } = await supabase.rpc('update_application_setting', {
         p_key: key,
-        p_value: value,
+        p_value: next as Json,
         p_reason: reason
       })
       if (error) throw error
@@ -796,18 +801,8 @@ export function SystemAdminPortal() {
     }
   }
 
-  const updateFlag = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!supabase) return
-    const values = new FormData(event.currentTarget)
-    const key = String(values.get('key') ?? '')
-    const description = String(values.get('description') ?? '')
-    const reason = String(values.get('reason') ?? '').trim()
-    const enabled = values.get('enabled') === 'on'
-    if (!reason) {
-      setSettingError('Enter an audit reason for this feature flag change.')
-      return
-    }
+  const updateFlag = async (key: string, description: string, enabled: boolean, reason: string): Promise<boolean> => {
+    if (!supabase) return false
     setSettingBusy(true)
     setSettingError(null)
     try {
@@ -819,8 +814,10 @@ export function SystemAdminPortal() {
       })
       if (error) throw error
       await invalidateAdmin()
+      return true
     } catch (requestError) {
       setSettingError(getSupabaseError(requestError))
+      return false
     } finally {
       setSettingBusy(false)
     }
@@ -869,8 +866,15 @@ export function SystemAdminPortal() {
 
     {section === 'dashboard' && <AdminDashboard data={dashboardQuery.data} error={dashboardQuery.error ? getSupabaseError(dashboardQuery.error) : null} loading={dashboardQuery.isPending} />}
 
-    {section === 'users' && <Panel title="Account directory">
-      <details className="panel"><summary>Invite a staff or government account</summary>
+    {section === 'users' && <Panel title="Accounts">
+      <div className="users-toolbar">
+        <label className="search-box">
+          <Search size={16} aria-hidden="true" />
+          <span className="sr-only">Search by email</span>
+          <input className="search-input" type="search" value={userSearch} onChange={(event) => { setUserSearch(event.target.value); setUserPage(0) }} placeholder="Search by email" />
+        </label>
+      </div>
+      <details className="invite-panel"><summary>Invite a staff or government account</summary>
         <form onSubmit={(event) => void inviteUser(event)}>
           <div className="form-grid">
             <label>Email<input name="email" type="email" required maxLength={254} /></label>
@@ -924,177 +928,149 @@ export function SystemAdminPortal() {
           <button className="primary" type="submit" disabled={settingBusy || provisioningOptionsQuery.isPending}>{settingBusy ? 'Sending…' : 'Send invitation'}</button>
         </form>
       </details>
-      <label>Search by email<input type="search" value={userSearch} onChange={(event) => { setUserSearch(event.target.value); setUserPage(0) }} placeholder="name@example.com" /></label>
       {profilesQuery.error && <ErrorMessage>{getSupabaseError(profilesQuery.error)}</ErrorMessage>}
-      {profilesQuery.isPending ? <SkeletonTable columns={7} /> : <div className="table-wrap"><table><thead><tr><th>Name / email</th><th>Role</th><th>Institution / jurisdiction / lodge</th><th>Status</th><th>Created</th><th>Last sign-in</th><th>Action</th></tr></thead><tbody>
-        {(profilesQuery.data?.rows ?? []).map((profile) => <tr key={profile.user_id}>
-          <td><b>{profile.full_name ?? 'Name not recorded'}</b><small>{profile.email ?? 'Email not recorded'}</small><small>{profile.phone ?? 'Phone not recorded'}</small></td>
-          <td>{profile.role.replaceAll('_', ' ')}</td>
-          <td>{[profile.region, profile.district, profile.council, profile.ward, profile.lodge_id].filter(Boolean).join(' · ') || '—'}</td>
-          <td>{profile.account_status}</td>
-          <td>{formatDate(profile.created_at)}</td>
-          <td title="Auth Admin API activity is not exposed to the client">Not available</td>
-          <td>{profile.role !== 'SYSTEM_ADMIN' && (profile.account_status === 'ACTIVE'
-            ? <button className="secondary" type="button" onClick={() => { setUserAction({ id: profile.user_id, name: profile.full_name ?? profile.email ?? profile.user_id, status: 'SUSPENDED' }); setUserConfirmed(false) }}>Suspend</button>
-            : ['SUSPENDED', 'DISABLED'].includes(profile.account_status)
-              ? <button className="secondary" type="button" onClick={() => { setUserAction({ id: profile.user_id, name: profile.full_name ?? profile.email ?? profile.user_id, status: 'ACTIVE' }); setUserConfirmed(false) }}>Restore</button>
-              : '—')}</td>
-        </tr>)}
-      </tbody></table></div>}
-      {userAction && <form className="panel" onSubmit={(event) => void changeUserStatus(event)}>
-        <h3>Confirm {userAction.status.toLowerCase()} for {userAction.name}</h3>
-        <label>Audit reason<textarea value={userReason} onChange={(event) => setUserReason(event.target.value)} minLength={3} maxLength={500} required /></label>
-        <label className="checkbox"><input type="checkbox" checked={userConfirmed} onChange={(event) => setUserConfirmed(event.target.checked)} /> I confirm this account status change.</label>
-        <button className="primary" type="submit" disabled={settingBusy || !userConfirmed || userReason.trim().length < 3}>{settingBusy ? 'Saving…' : 'Confirm change'}</button>
-        <button className="secondary" type="button" onClick={() => setUserAction(null)}>Cancel</button>
-      </form>}
-      <div className="panel-head"><span>{profilesQuery.data?.count ?? 0} accounts</span><div><button className="secondary" type="button" disabled={userPage === 0} onClick={() => setUserPage((page) => page - 1)}>Previous</button><button className="secondary" type="button" disabled={(userPage + 1) * 25 >= (profilesQuery.data?.count ?? 0)} onClick={() => setUserPage((page) => page + 1)}>Next</button></div></div>
-      <p>Invitation creation, password resets and session revocation require the server-side Auth Admin function and are not exposed as direct client operations.</p>
-    </Panel>}
-
-    {section === 'approvals' && <Panel title="Owner verification applications">
-      {applicationsQuery.error && <ErrorMessage>{getSupabaseError(applicationsQuery.error)}</ErrorMessage>}
-      {applicationsQuery.isPending ? <SkeletonTable columns={4} /> : (applicationsQuery.data ?? []).length === 0 ? <EmptyState title="No pending applications" /> : (applicationsQuery.data ?? []).map((application) => {
-        const docs = (documentsQuery.data ?? []).filter((document) => document.application_id === application.id)
-        const isSelected = selectedApplication === application.id
-        return <article className="panel" key={application.id}>
-          <h3>{application.lodge_name} · {application.status}</h3>
-          <p>{application.owner_name} · {application.email} · {application.phone}</p>
-          <p>{[application.region, application.district, application.council, application.ward, application.street].filter(Boolean).join(' · ')}</p>
-          <p>TIN: {application.tin} · License: {application.license_no}</p>
-          <p>Submitted: {formatDate(application.submitted_at)}{application.review_reason ? ` · Review: ${application.review_reason}` : ''}</p>
-          <div className="table-wrap"><table><thead><tr><th>Document</th><th>Status</th><th>Access</th><th>Review</th></tr></thead><tbody>
-            {docs.map((document) => <tr key={document.id}><td>{document.document_kind}</td><td>{document.verification_status}</td><td><button className="secondary" type="button" onClick={async () => {
-              if (!supabase) return
-              const { data, error } = await supabase.storage.from('owner-registration-documents').createSignedUrl(document.object_name, 60)
-              if (error) setSettingError(getSupabaseError(error))
-              else window.open(data.signedUrl, '_blank', 'noopener,noreferrer')
-            }}>Open securely</button></td><td>{document.verification_status === 'PENDING' && <><button className="secondary" type="button" disabled={settingBusy} onClick={() => void reviewDocument(document.id, 'VERIFIED')}>Verify</button><button className="secondary" type="button" disabled={settingBusy} onClick={() => void reviewDocument(document.id, 'REJECTED')}>Reject</button></>}</td></tr>)}
-          </tbody></table></div>
-          <div className="panel-head"><button className="secondary" type="button" onClick={() => { setSelectedApplication(application.id); setApplicationDecision('APPROVE'); setApplicationConfirmed(false) }}>Approve</button><button className="secondary" type="button" onClick={() => { setSelectedApplication(application.id); setApplicationDecision('NEEDS_CORRECTION'); setApplicationConfirmed(false) }}>Request correction</button><button className="secondary" type="button" onClick={() => { setSelectedApplication(application.id); setApplicationDecision('REJECT'); setApplicationConfirmed(false) }}>Reject</button></div>
-          {isSelected && <form onSubmit={(event) => void decideApplication(event)}>
-            <label>Decision reason<textarea value={applicationReason} onChange={(event) => setApplicationReason(event.target.value)} minLength={3} maxLength={500} required /></label>
-            <label className="checkbox"><input type="checkbox" checked={applicationConfirmed} onChange={(event) => setApplicationConfirmed(event.target.checked)} /> I reviewed the application and supporting documents; I confirm this {applicationDecision?.toLowerCase().replace('_', ' ')} decision.</label>
-            <button className="primary" type="submit" disabled={settingBusy || !applicationConfirmed || applicationReason.trim().length < 3}>{settingBusy ? 'Saving…' : 'Confirm decision'}</button>
-            <button className="secondary" type="button" onClick={() => setSelectedApplication(null)}>Cancel</button>
-          </form>}
-        </article>
-      })}
-    </Panel>}
-
-    {section === 'lodges' && <DataTable title="Registered lodge directory" error={lodgesQuery.error ? getSupabaseError(lodgesQuery.error) : null} pending={lodgesQuery.isPending} columns={['Business', 'TIN', 'Jurisdiction', 'Status']} rows={(lodgesQuery.data ?? []).map((row) => [row.name, row.tin, [row.region, row.district, row.council, row.ward].join(' · '), row.status])} />}
-    {section === 'government' && <>
-      <Panel title="Government institutions">
-        <form onSubmit={(event) => void createInstitution(event)}><div className="form-grid">
-          <label>Institution name<input name="name" required minLength={2} maxLength={200} /></label>
-          <label>Institution type<select name="type" defaultValue="COUNCIL"><option>REGIONAL</option><option>DISTRICT</option><option>COUNCIL</option><option>WARD</option><option>OTHER</option></select></label>
-          <label>Audit reason<input name="reason" required minLength={3} maxLength={500} /></label>
-        </div><button className="primary" type="submit" disabled={settingBusy}>Register institution for verification</button></form>
-        <DataTable title="Institution verification status" error={institutionsQuery.error ? getSupabaseError(institutionsQuery.error) : null} pending={institutionsQuery.isPending} columns={['Institution', 'Type', 'Verified', 'Active', 'Action']} rows={(institutionsQuery.data ?? []).map((row) => [
-          row.name, row.institution_type, String(row.verified), String(row.active),
-          row.active
-            ? <button className="secondary" type="button" disabled={settingBusy} onClick={() => void setInstitutionStatus(row.id, row.verified, false)}>Disable</button>
-            : <button className="secondary" type="button" disabled={settingBusy} onClick={() => void setInstitutionStatus(row.id, true, true)}>Verify and enable</button>
-        ])} />
-      </Panel>
-      <DataTable title="Government officer assignments" error={governmentQuery.error ? getSupabaseError(governmentQuery.error) : null} pending={governmentQuery.isPending} columns={['User ID', 'Institution ID', 'Jurisdiction ID', 'Employee number', 'Job title', 'Verified', 'Active']} rows={(governmentQuery.data ?? []).map((row) => [row.user_id, row.institution_id, row.jurisdiction_id, row.employee_number, row.job_title, formatDate(row.verified_at), String(row.active)])} />
-    </>}
-    {section === 'tra' && <>
-      <Panel title="TRA offices">
-        <form onSubmit={(event) => void createTraOffice(event)}><div className="form-grid">
-          <label>Office name<input name="name" required minLength={2} maxLength={200} /></label>
-          <label>Region<select name="region" required defaultValue=""><option value="" disabled>Select region</option>
-            {(provisioningOptionsQuery.data?.jurisdictions ?? []).filter((row) => row.active && row.level === 'REGION')
-              .map((row) => <option key={row.id} value={row.name}>{row.name}</option>)}
-          </select></label>
-          <label>District (optional)<input name="district" maxLength={120} /></label>
-          <label>Audit reason<input name="reason" required minLength={3} maxLength={500} /></label>
-        </div><button className="primary" type="submit" disabled={settingBusy || provisioningOptionsQuery.isPending}>Create inactive office</button></form>
-        <DataTable title="TRA office directory" error={officesQuery.error ? getSupabaseError(officesQuery.error) : null} pending={officesQuery.isPending} columns={['Office', 'Region', 'District', 'Active', 'Action']} rows={(officesQuery.data ?? []).map((row) => [
-          row.name, row.region, row.district ?? '—', String(row.active),
-          <button className="secondary" type="button" disabled={settingBusy} onClick={() => void setTraOfficeActive(row.id, !row.active)}>{row.active ? 'Disable' : 'Enable'}</button>
-        ])} />
-      </Panel>
-      <DataTable title="TRA officer assignments" error={traQuery.error ? getSupabaseError(traQuery.error) : null} pending={traQuery.isPending} columns={['User ID', 'Tax office ID', 'Jurisdiction ID', 'Employee number', 'Job title', 'Verified', 'Active']} rows={(traQuery.data ?? []).map((row) => [row.user_id, row.office_id, row.jurisdiction_id ?? '—', row.employee_number, row.job_title, formatDate(row.verified_at), String(row.active)])} />
-    </>}
-    {section === 'permissions' && <><DataTable title="Role permission matrix" error={permissionsQuery.error ? getSupabaseError(permissionsQuery.error) : null} pending={permissionsQuery.isPending} columns={['Permission', 'Description', 'Assigned role']} rows={(permissionsQuery.data?.permissions ?? []).flatMap((permission) => {
-      const roles = (permissionsQuery.data?.roles ?? []).filter((assignment) => assignment.permission_key === permission.permission_key)
-      return roles.length ? roles.map((assignment) => [permission.permission_key, permission.description, assignment.role]) : [[permission.permission_key, permission.description, '—']]
-    })} /><DataTable title="Explicit user grants" error={permissionsQuery.error ? getSupabaseError(permissionsQuery.error) : null} pending={permissionsQuery.isPending} columns={['User ID', 'Permission', 'Granted by', 'Reason', 'Date']} rows={(permissionsQuery.data?.assigned ?? []).map((row) => [row.user_id, row.permission_key, row.granted_by, row.reason, formatDate(row.created_at)])} /></>}
-    {section === 'locations' && <>
-      <Panel title="Add a geographic jurisdiction">
-        <form onSubmit={(event) => void createJurisdiction(event)}><div className="form-grid">
-          <label>Level<select name="level" value={jurisdictionLevel} onChange={(event) => setJurisdictionLevel(event.target.value)}>
-            <option value="REGION">Region</option><option value="DISTRICT">District</option>
-            <option value="COUNCIL">Council</option><option value="WARD">Ward</option>
-          </select></label>
-          {jurisdictionLevel !== 'REGION' && <label>Parent jurisdiction<select name="parent" required defaultValue="">
-            <option value="" disabled>Select parent</option>
-            {(locationsQuery.data ?? []).filter((row) => row.active && row.level === ({
-              DISTRICT: 'REGION', COUNCIL: 'DISTRICT', WARD: 'COUNCIL'
-            }[jurisdictionLevel])).map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
-          </select></label>}
-          {jurisdictionLevel === 'REGION' && <input type="hidden" name="parent" value="" />}
-          <label>Name<input name="name" required minLength={1} maxLength={120} /></label>
-          <label>Code (optional)<input name="code" maxLength={120} /></label>
-          <label>Audit reason<input name="reason" required minLength={3} maxLength={500} /></label>
-        </div><button className="primary" type="submit" disabled={settingBusy || locationsQuery.isPending}>Create jurisdiction</button></form>
-      </Panel>
-      <Panel title="Map an existing lodge to an active ward">
-        <p>Assignments are accepted only when the lodge's recorded region, district, council, and ward match the active hierarchy.</p>
-        <form onSubmit={(event) => void assignLodgeJurisdiction(event)}><div className="form-grid">
-          <label>Active lodge<select name="lodge" required defaultValue=""><option value="" disabled>Select lodge</option>
-            {(provisioningOptionsQuery.data?.lodges ?? []).map((lodge) => <option key={lodge.id} value={lodge.id}>{lodge.name} · {lodge.ward}</option>)}
-          </select></label>
-          <label>Ward<select name="jurisdiction" required defaultValue=""><option value="" disabled>Select ward</option>
-            {(provisioningOptionsQuery.data?.jurisdictions ?? []).filter((row) => row.active && row.level === 'WARD')
-              .map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
-          </select></label>
-          <label>Audit reason<input name="reason" required minLength={3} maxLength={500} /></label>
-        </div><button className="primary" type="submit" disabled={settingBusy || provisioningOptionsQuery.isPending}>Assign jurisdiction</button></form>
-      </Panel>
-      <DataTable title="Geographic jurisdiction hierarchy" error={locationsQuery.error ? getSupabaseError(locationsQuery.error) : null} pending={locationsQuery.isPending} columns={['Level', 'Name', 'Code', 'Parent ID', 'Active', 'Action']} rows={(locationsQuery.data ?? []).map((row) => [
-        row.level, row.name, row.code ?? '—', row.parent_id ?? '—', String(row.active),
-        <button className="secondary" type="button" disabled={settingBusy} onClick={() => void setJurisdictionActive(row.id, !row.active)}>{row.active ? 'Disable' : 'Enable'}</button>
-      ])} />
-    </>}
-
-    {(section === 'settings' || section === 'app-management') && <>
-      <Panel title="Application settings">
-        {settingsQuery.error && <ErrorMessage>{getSupabaseError(settingsQuery.error)}</ErrorMessage>}
-        {settingsQuery.isPending ? <SkeletonTable columns={3} /> : <div className="table-wrap"><table><thead><tr><th>Setting</th><th>Current value</th><th>Update</th></tr></thead><tbody>
-          {(settingsQuery.data?.settings ?? []).map((setting) => <tr key={setting.setting_key}><td>{setting.setting_key}</td><td><code>{JSON.stringify(setting.setting_value)}</code></td><td><form onSubmit={(event) => void updateSetting(event)}><input type="hidden" name="key" value={setting.setting_key} /><label>JSON value<input name="value" defaultValue={JSON.stringify(setting.setting_value)} /></label><label>Audit reason<input name="reason" required minLength={3} /></label><button className="secondary" type="submit" disabled={settingBusy}>Save</button></form></td></tr>)}
-        </tbody></table></div>}
-      </Panel>
-      {section === 'app-management' && <Panel title="Feature flags (presentation only; never authorization)">
-        <div className="table-wrap"><table><thead><tr><th>Feature</th><th>Description</th><th>Enabled</th><th>Audit reason</th><th></th></tr></thead><tbody>
-          {(settingsQuery.data?.flags ?? []).map((flag) => <tr key={flag.flag_key}><td>{flag.flag_key}</td><td>{flag.description}</td><td><form onSubmit={(event) => void updateFlag(event)}><input type="hidden" name="key" value={flag.flag_key} /><input type="hidden" name="description" value={flag.description} /><label className="checkbox"><input name="enabled" type="checkbox" defaultChecked={flag.enabled} />Enabled</label><label>Reason<input name="reason" required minLength={3} /></label><button className="secondary" type="submit" disabled={settingBusy}>Update</button></form></td><td>{formatDate(flag.updated_at)}</td><td></td></tr>)}
-        </tbody></table></div>
-      </Panel>}
-    </>}
-
-    {section === 'integrations' && <DataTable title="Recorded integration events" error={integrationsQuery.error ? getSupabaseError(integrationsQuery.error) : null} pending={integrationsQuery.isPending} columns={['Provider', 'Status', 'Lodge ID', 'Recorded']} rows={(integrationsQuery.data ?? []).map((row) => [row.provider, row.status, row.lodge_id, formatDate(row.created_at)])} />}
-    {section === 'notifications' && <>
-      <Panel title="Publish platform announcement">
-        <form className="form-grid" onSubmit={(event) => void createAnnouncement(event)}>
-          <label>Title<input name="title" required maxLength={200} /></label>
-          <label>Audience<select name="audience"><option value="ALL">All users</option><option value="LODGE_OWNER">Lodge owners</option><option value="RECEPTIONIST">Receptionists</option><option value="COUNCIL_OFFICER">Council officers</option><option value="TRA_OFFICER">TRA officers</option></select></label>
-          <label className="wide-field">Message<textarea name="body" required maxLength={5000} /></label>
-          <label>Audit reason<input name="reason" required minLength={3} /></label>
-          <button className="primary" type="submit" disabled={announcementBusy}>{announcementBusy ? 'Publishing…' : 'Publish announcement'}</button>
-        </form>
-      </Panel>
-      <DataTable title="Published announcements" error={announcementsQuery.error ? getSupabaseError(announcementsQuery.error) : null} pending={announcementsQuery.isPending} columns={['Title', 'Audience', 'Active', 'Starts', 'Ends']} rows={(announcementsQuery.data ?? []).map((row) => [row.title, row.audience, String(row.active), formatDate(row.starts_at), formatDate(row.ends_at)])} />
-    </>}
-    {section === 'audit-logs' && <DataTable title="Immutable administrative activity" error={auditQuery.error ? getSupabaseError(auditQuery.error) : null} pending={auditQuery.isPending} columns={['Time', 'Actor', 'Action', 'Target', 'Reason']} rows={(auditQuery.data ?? []).map((row) => [formatDate(row.created_at), row.actor_id, row.action, `${row.target_type}:${row.target_id ?? '—'}`, row.reason])} />}
-    {section === 'system-health' && <>
-      <div className="kpi-grid">
-        <Kpi label="Database health" value={dashboardQuery.data?.database_health ?? 'Unknown'} />
-        <Kpi label="Edge Function health" value={dashboardQuery.data?.edge_function_health.length ? 'Reported' : 'Unknown — no recent heartbeat'} />
-        <Kpi label="Latest health events" value={String(healthQuery.data?.length ?? 0)} />
+      {profilesQuery.isPending ? <SkeletonTable columns={6} /> : (profilesQuery.data?.rows ?? []).length === 0
+        ? <EmptyState title={userSearch.trim() ? 'No accounts match that email' : 'No accounts yet'} description={userSearch.trim() ? 'Check the spelling or clear the search.' : 'Accounts appear here once people are invited or join.'} />
+        : <div className="table-wrap"><table>
+          <thead><tr><th>Person</th><th>Role</th><th>Scope</th><th>Status</th><th>Created</th><th>Action</th></tr></thead>
+          <tbody>
+            {(profilesQuery.data?.rows ?? []).map((profile) => {
+              const name = profile.full_name ?? profile.email ?? 'Unnamed account'
+              const scope = [profile.region, profile.district, profile.council, profile.ward].filter(Boolean).join(' · ')
+              return <tr key={profile.user_id}>
+                <td><div className="person-cell">
+                  <span className="avatar" aria-hidden="true">{initialsOf(profile.full_name, profile.email)}</span>
+                  <div className="person-meta">
+                    <b>{name}</b>
+                    <small>{profile.email ?? 'No email on file'}{profile.email_verified === false ? ' · not verified' : ''}</small>
+                  </div>
+                </div></td>
+                <td>{humanize(profile.role)}</td>
+                <td>{scope || (profile.lodge_id ? <span title={profile.lodge_id}>Lodge {shortId(profile.lodge_id)}</span> : '—')}</td>
+                <td><StatusPill value={profile.account_status} /></td>
+                <td>{formatDate(profile.created_at)}</td>
+                <td>{profile.role !== 'SYSTEM_ADMIN' && (profile.account_status === 'ACTIVE'
+                  ? <button className="secondary" type="button" onClick={() => { setUserAction({ id: profile.user_id, name, status: 'SUSPENDED' }); setUserConfirmed(false) }}>Suspend</button>
+                  : ['SUSPENDED', 'DISABLED'].includes(profile.account_status)
+                    ? <button className="secondary" type="button" onClick={() => { setUserAction({ id: profile.user_id, name, status: 'ACTIVE' }); setUserConfirmed(false) }}>Restore</button>
+                    : '—')}</td>
+              </tr>
+            })}
+          </tbody>
+        </table></div>}
+      <div className="pager">
+        <span>{(profilesQuery.data?.count ?? 0) === 0 ? 'No accounts' : `Showing ${userPage * 25 + 1}–${Math.min((userPage + 1) * 25, profilesQuery.data?.count ?? 0)} of ${profilesQuery.data?.count ?? 0}`}</span>
+        <div>
+          <button className="secondary" type="button" disabled={userPage === 0} onClick={() => setUserPage((page) => page - 1)}>Previous</button>
+          <button className="secondary" type="button" disabled={(userPage + 1) * 25 >= (profilesQuery.data?.count ?? 0)} onClick={() => setUserPage((page) => page + 1)}>Next</button>
+        </div>
       </div>
-      <DataTable title="Health telemetry" error={healthQuery.error ? getSupabaseError(healthQuery.error) : dashboardQuery.error ? getSupabaseError(dashboardQuery.error) : null} pending={healthQuery.isPending || dashboardQuery.isPending} columns={['Time', 'Component', 'Name', 'Status', 'Details']} rows={(healthQuery.data ?? []).map((row) => [formatDate(row.checked_at), row.component, row.component_name, row.status, JSON.stringify(row.details)])} />
-    </>}
+      {userAction && <Drawer
+        eyebrow={userAction.name}
+        title={userAction.status === 'SUSPENDED' ? 'Suspend account' : 'Restore account'}
+        onClose={() => setUserAction(null)}
+        footer={<>
+          <button type="button" className="secondary" onClick={() => setUserAction(null)}>Cancel</button>
+          <SubmitButton busy={settingBusy} form="user-status-form" disabled={!userConfirmed || userReason.trim().length < 3} className="primary" idle={userAction.status === 'SUSPENDED' ? 'Suspend account' : 'Restore account'} pending="Saving…" />
+        </>}
+      >
+        <form id="user-status-form" className="form-stack" onSubmit={(event) => void changeUserStatus(event)} noValidate>
+          <label>Reason for change<textarea value={userReason} onChange={(event) => setUserReason(event.target.value)} minLength={3} maxLength={500} required placeholder="e.g. Requested by the lodge owner" /></label>
+          <label className="checkbox"><input type="checkbox" checked={userConfirmed} onChange={(event) => setUserConfirmed(event.target.checked)} /> I confirm this change.</label>
+        </form>
+      </Drawer>}
+    </Panel>}
+
+    {section === 'approvals' && <ApprovalsPage
+      applications={applicationsQuery.data as ApplicationRow[] | undefined}
+      documents={documentsQuery.data as DocumentRow[] | undefined}
+      pending={applicationsQuery.isPending}
+      error={applicationsQuery.error ? getSupabaseError(applicationsQuery.error) : null}
+      busy={settingBusy}
+      onDecide={decideApplication}
+      onReviewDocument={reviewDocument}
+      onOpenDocument={openDocument}
+    />}
+
+    {section === 'lodges' && <LodgesPage rows={lodgesQuery.data} pending={lodgesQuery.isPending} error={lodgesQuery.error ? getSupabaseError(lodgesQuery.error) : null} />}
+    {section === 'government' && <GovernmentPage
+      institutions={institutionsQuery.data as InstitutionRow[] | undefined}
+      institutionsPending={institutionsQuery.isPending}
+      institutionsError={institutionsQuery.error ? getSupabaseError(institutionsQuery.error) : null}
+      assignments={governmentQuery.data as OfficerAssignmentRow[] | undefined}
+      assignmentsPending={governmentQuery.isPending}
+      assignmentsError={governmentQuery.error ? getSupabaseError(governmentQuery.error) : null}
+      busy={settingBusy}
+      onCreate={createInstitution}
+      onSetStatus={setInstitutionStatus}
+    />}
+    {section === 'tra' && <TraPage
+      offices={officesQuery.data as TraOfficeRow[] | undefined}
+      officesPending={officesQuery.isPending}
+      officesError={officesQuery.error ? getSupabaseError(officesQuery.error) : null}
+      assignments={traQuery.data as TraAssignmentRow[] | undefined}
+      assignmentsPending={traQuery.isPending}
+      assignmentsError={traQuery.error ? getSupabaseError(traQuery.error) : null}
+      regions={(provisioningOptionsQuery.data?.jurisdictions ?? []).filter((row) => row.active && row.level === 'REGION').map((row) => ({ id: row.id, name: row.name }))}
+      regionsPending={provisioningOptionsQuery.isPending}
+      busy={settingBusy}
+      onCreate={createTraOffice}
+      onSetActive={setTraOfficeActive}
+    />}
+    {section === 'permissions' && <PermissionsPage
+      permissions={permissionsQuery.data?.permissions}
+      roles={permissionsQuery.data?.roles}
+      grants={permissionsQuery.data?.assigned}
+      pending={permissionsQuery.isPending}
+      error={permissionsQuery.error ? getSupabaseError(permissionsQuery.error) : null}
+    />}
+    {section === 'locations' && <LocationsPage
+      locations={locationsQuery.data as JurisdictionRow[] | undefined}
+      locationsPending={locationsQuery.isPending}
+      locationsError={locationsQuery.error ? getSupabaseError(locationsQuery.error) : null}
+      lodges={(provisioningOptionsQuery.data?.lodges ?? []).map((lodge) => ({ id: lodge.id, name: lodge.name, ward: lodge.ward ?? null }))}
+      wards={(provisioningOptionsQuery.data?.jurisdictions ?? []).filter((row) => row.active && row.level === 'WARD').map((row) => ({ id: row.id, name: row.name }))}
+      optionsPending={provisioningOptionsQuery.isPending}
+      busy={settingBusy}
+      onCreate={createJurisdiction}
+      onAssignLodge={assignLodgeJurisdiction}
+      onSetActive={setJurisdictionActive}
+    />}
+
+    {(section === 'settings' || section === 'app-management') && <SettingsPage
+      settings={settingsQuery.data?.settings as SettingRow[] | undefined}
+      flags={settingsQuery.data?.flags as FlagRow[] | undefined}
+      showFlags={section === 'app-management'}
+      pending={settingsQuery.isPending}
+      error={settingsQuery.error ? getSupabaseError(settingsQuery.error) : null}
+      busy={settingBusy}
+      onSaveSetting={saveSetting}
+      onSaveFlag={updateFlag}
+    />}
+
+    {section === 'integrations' && <IntegrationsPage
+      events={integrationsQuery.data as IntegrationEventRow[] | undefined}
+      pending={integrationsQuery.isPending}
+      error={integrationsQuery.error ? getSupabaseError(integrationsQuery.error) : null}
+    />}
+    {section === 'notifications' && <NotificationsPage
+      announcements={announcementsQuery.data as AnnouncementRow[] | undefined}
+      pending={announcementsQuery.isPending}
+      error={announcementsQuery.error ? getSupabaseError(announcementsQuery.error) : null}
+      busy={announcementBusy}
+      onPublish={createAnnouncement}
+    />}
+    {section === 'audit-logs' && <AuditLogsPage
+      entries={auditQuery.data as AuditRow[] | undefined}
+      pending={auditQuery.isPending}
+      error={auditQuery.error ? getSupabaseError(auditQuery.error) : null}
+    />}
+    {section === 'system-health' && <SystemHealthPage
+      summary={dashboardQuery.data ? { database_health: dashboardQuery.data.database_health, edge_function_health: dashboardQuery.data.edge_function_health } : undefined}
+      events={healthQuery.data as HealthEventRow[] | undefined}
+      pending={healthQuery.isPending || dashboardQuery.isPending}
+      error={healthQuery.error ? getSupabaseError(healthQuery.error) : dashboardQuery.error ? getSupabaseError(dashboardQuery.error) : null}
+    />}
   </section>
 }
 
@@ -1114,13 +1090,13 @@ function AdminDashboard({ data, error, loading }: { data?: AdminDashboard; error
       <Kpi label="TRA accounts" value={String(data.tra_accounts)} />
       <Kpi label="Lodge owners" value={String(data.lodge_owners)} />
       <Kpi label="Receptionists" value={String(data.receptionists)} />
-      <Kpi label="Database health" value={data.database_health.toUpperCase()} />
-      <Kpi label="Edge Function health" value={data.edge_function_health.length ? 'Recent reports available' : 'Unknown'} note="No heartbeat means unknown, not healthy" />
+      <Kpi label="Database" value={humanize(data.database_health)} delta={data.database_health === 'ok' ? 'Healthy' : 'Needs attention'} tone={data.database_health === 'ok' ? 'positive' : 'warning'} />
+      <Kpi label="Edge functions" value={data.edge_function_health.length ? 'Reporting' : 'Not reporting'} delta={data.edge_function_health.length ? 'Live' : 'Unknown'} tone={data.edge_function_health.length ? 'positive' : 'warning'} note={data.edge_function_health.length ? undefined : 'No recent heartbeat yet. Unknown is not the same as unhealthy.'} />
     </div>
     <Panel title="Integration status">
       {data.integration_status.length ? <div className="table-wrap"><table><thead><tr><th>Provider</th><th>Status</th></tr></thead><tbody>{data.integration_status.map((item) => <tr key={item.provider}><td>{item.provider}</td><td>{item.status}</td></tr>)}</tbody></table></div> : <p>No integration status records are available.</p>}
     </Panel>
-    <DataTable title="Recent administrative activity" error={null} pending={false} columns={['Time', 'Actor', 'Action', 'Target']} rows={data.recent_activity.map((item) => [formatDate(item.created_at), item.actor_id, item.action, `${item.target_type}:${item.target_id ?? '—'}`])} />
+    <DataTable title="Recent administrative activity" error={null} pending={false} columns={['Time', 'Actor', 'Action', 'Target']} rows={data.recent_activity.map((item) => [formatDate(item.created_at), <span title={item.actor_id}>{shortId(item.actor_id)}</span>, humanize(item.action), targetLabel(item.target_type, item.target_id)])} />
   </>
 }
 
@@ -1134,7 +1110,7 @@ function DataTable({ title, error, pending, columns, rows }: {
   return <Panel title={title}>
     <ErrorMessage>{error}</ErrorMessage>
     {pending ? <SkeletonTable columns={columns.length} /> : <div className="table-wrap"><table><thead><tr>{columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>
-      {rows.length ? rows.map((row, index) => <tr key={`${title}-${index}`}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>) : <tr><td colSpan={columns.length}><EmptyState title="No records found" /></td></tr>}
+      {rows.length ? rows.map((row, index) => <tr key={`${title}-${index}`}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>) : <tr><td colSpan={columns.length}><EmptyState title="Nothing here yet" description="Records will appear here once they exist." /></td></tr>}
     </tbody></table></div>}
   </Panel>
 }
