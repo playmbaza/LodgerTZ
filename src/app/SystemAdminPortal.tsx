@@ -12,6 +12,7 @@ import { EmptyState } from '../components/EmptyState'
 import { StatusPill } from '../components/StatusPill'
 import { Drawer } from '../components/Drawer'
 import { Search } from 'lucide-react'
+import { LodgesPage } from './admin/LodgesPage'
 import { SettingEditor } from '../components/SettingEditor'
 import { humanize, shortId, targetLabel, formatSettingValue, settingKind } from '../lib/format'
 import { SkeletonKpiRow, SkeletonTable } from '../components/Skeleton'
@@ -1010,7 +1011,7 @@ export function SystemAdminPortal() {
       })}
     </Panel>}
 
-    {section === 'lodges' && <DataTable title="Registered lodge directory" error={lodgesQuery.error ? getSupabaseError(lodgesQuery.error) : null} pending={lodgesQuery.isPending} columns={['Business', 'TIN', 'Jurisdiction', 'Status']} rows={(lodgesQuery.data ?? []).map((row) => [row.name, row.tin, [row.region, row.district, row.council, row.ward].join(' · '), row.status])} />}
+    {section === 'lodges' && <LodgesPage rows={lodgesQuery.data} pending={lodgesQuery.isPending} error={lodgesQuery.error ? getSupabaseError(lodgesQuery.error) : null} />}
     {section === 'government' && <>
       <Panel title="Government institutions">
         <form onSubmit={(event) => void createInstitution(event)}><div className="form-grid">
