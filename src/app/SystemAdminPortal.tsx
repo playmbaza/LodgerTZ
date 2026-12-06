@@ -17,6 +17,7 @@ import { ApprovalsPage, type ApplicationRow, type DocumentRow } from './admin/Ap
 import { GovernmentPage, type InstitutionRow, type OfficerAssignmentRow } from './admin/GovernmentPage'
 import { TraPage, type TraOfficeRow, type TraAssignmentRow } from './admin/TraPage'
 import { LocationsPage, type JurisdictionRow } from './admin/LocationsPage'
+import { PermissionsPage } from './admin/PermissionsPage'
 import { SettingEditor } from '../components/SettingEditor'
 import { humanize, shortId, targetLabel, formatSettingValue, settingKind } from '../lib/format'
 import { SkeletonKpiRow, SkeletonTable } from '../components/Skeleton'
@@ -1020,10 +1021,13 @@ export function SystemAdminPortal() {
       onCreate={createTraOffice}
       onSetActive={setTraOfficeActive}
     />}
-    {section === 'permissions' && <><DataTable title="Role permission matrix" error={permissionsQuery.error ? getSupabaseError(permissionsQuery.error) : null} pending={permissionsQuery.isPending} columns={['Permission', 'Description', 'Assigned role']} rows={(permissionsQuery.data?.permissions ?? []).flatMap((permission) => {
-      const roles = (permissionsQuery.data?.roles ?? []).filter((assignment) => assignment.permission_key === permission.permission_key)
-      return roles.length ? roles.map((assignment) => [permission.permission_key, permission.description, assignment.role]) : [[permission.permission_key, permission.description, '—']]
-    })} /><DataTable title="Explicit user grants" error={permissionsQuery.error ? getSupabaseError(permissionsQuery.error) : null} pending={permissionsQuery.isPending} columns={['User ID', 'Permission', 'Granted by', 'Reason', 'Date']} rows={(permissionsQuery.data?.assigned ?? []).map((row) => [row.user_id, row.permission_key, row.granted_by, row.reason, formatDate(row.created_at)])} /></>}
+    {section === 'permissions' && <PermissionsPage
+      permissions={permissionsQuery.data?.permissions}
+      roles={permissionsQuery.data?.roles}
+      grants={permissionsQuery.data?.assigned}
+      pending={permissionsQuery.isPending}
+      error={permissionsQuery.error ? getSupabaseError(permissionsQuery.error) : null}
+    />}
     {section === 'locations' && <LocationsPage
       locations={locationsQuery.data as JurisdictionRow[] | undefined}
       locationsPending={locationsQuery.isPending}
