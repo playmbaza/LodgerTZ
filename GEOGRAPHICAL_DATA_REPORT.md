@@ -68,3 +68,16 @@ jurisdictions and must not be treated as authoritative.
 
 Until steps 1 to 6 are complete, the geographical dataset remains
 **BLOCKED BY EXTERNAL REQUIREMENT**.
+
+
+---
+
+## Post-integration note (2026-12-07, merge `0bcc05f`)
+
+This document predates the merge of `feature/complete-hospitality-operations`
+into `feature/production-integration` (merge commit `0bcc05f`). For authoritative
+post-merge status, see [`FINAL_INTEGRATION_REPORT.md`](./FINAL_INTEGRATION_REPORT.md)
+and the corrected sections in `TEST_REPORT.md` and `SECURITY_AUDIT.md`. Highlights:
+multi-guest stays, payments with durable idempotency, immutable receipts and the
+reception portal are now integrated; DB tests are 20/20 and RLS coverage is 58/58.
+Administrator MFA/AAL2 (SEC-01) remains the blocking release gate.

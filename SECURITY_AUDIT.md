@@ -2,10 +2,17 @@
 
 Audit date: 2026-12-07.
 Scope: repository at `main` `8c9e54f`, plus the integration changes on
-`feature/production-integration`.
+`feature/production-integration` (head `0bcc05f` after the hospitality merge).
 Method: static source review, migration review, PGlite migration tests and local
 HTTP/E2E checks. No production credentials were used and no live tenant was
 tested.
+
+> **Post-integration update (2026-12-07, `0bcc05f`).** The hospitality merge adds
+> the `countries` reference + DB country validation (SEC-04 improved) and immutable
+> receipt snapshots (SEC-05 implemented), and four new RLS-protected tables
+> (`countries`, `stay_guests`, `stay_transfers`, `payment_attempts`). The
+> high-severity SEC-01 (administrator MFA/AAL2) is unchanged and remains the
+> blocking release gate. See `FINAL_INTEGRATION_REPORT.md`.
 
 ## Release-gate verdict
 
@@ -20,8 +27,8 @@ runtime were unreachable.
 | SEC-01 | High | FAILED VERIFICATION | Administrator MFA/AAL2 is not enforced at the database layer. `20261206100344` removes the `aal` check from `private.is_active_system_admin()`, and `assert_admin_mfa()` only calls that function. The migration test asserts `aal1` administrator access. |
 | SEC-02 | Medium | FAILED VERIFICATION | No explicit CORS allow-list exists in the edge function source. No `Access-Control-Allow-Origin` header handling was found. Gateway behaviour could not be verified offline. |
 | SEC-03 | Medium | PARTIALLY IMPLEMENTED | Account provisioning requires a valid email for every role. The mobile-first, optional-email requirement is not implemented in the invitation path. |
-| SEC-04 | Medium | PARTIALLY IMPLEMENTED | Country selection is a static 249-code UI list. There is no country table, no database validation and no `update_guest` RPC. |
-| SEC-05 | Medium | PARTIALLY IMPLEMENTED | Receipts are internal references (`INTERNAL_ONLY`) with a unique request ID but no immutable snapshot payload and no receipt-specific immutability trigger. |
+| SEC-04 | Medium | PARTIALLY IMPLEMENTED (improved) | A `countries` table (249 ISO rows) and `validate_guest_payload` now provide database country validation; the UI emits ISO codes. The `update_guest` RPC is still missing. |
+| SEC-05 | Medium | IMPLEMENTED | Receipts carry immutable snapshot columns (guest, room, amount, method, rate, nights, totals) populated by `create_internal_receipt`; a PGlite test verifies a later payment does not mutate an issued snapshot. |
 | SEC-06 | Low | BLOCKED BY EXTERNAL REQUIREMENT | `payment-webhook` does not set `verify_jwt = false`, so a real provider callback would be rejected. All payment integrations are unconfigured and disabled. |
 | SEC-07 | Low | PARTIALLY IMPLEMENTED | `admin-provision-user` has no application-level rate limit. It requires an authenticated caller, but brute-force retries are not throttled in code. |
 | SEC-08 | Low | PARTIALLY IMPLEMENTED | No authenticated E2E tests exist for the five roles. Public-access E2E only. |
@@ -30,7 +37,7 @@ runtime were unreachable.
 
 | Control | Evidence |
 | --- | --- |
-| RLS on exposed business tables | 54 of 54 public tables have RLS enabled; 76 policies |
+| RLS on exposed business tables | 58 of 58 public tables have RLS enabled; 80 policies |
 | No public table without a policy | Only `bootstrap_records` has zero policies; it is service-only |
 | `SECURITY DEFINER` search path | 86 functions checked; 0 missing `set search_path` |
 | Default privilege removal | `20261206120000_security_hardening.sql` revokes default grants |

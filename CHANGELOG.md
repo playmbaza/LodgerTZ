@@ -21,3 +21,16 @@
 - Integrated the supplied Supabase starter, Auth profiles, RLS-backed queries and reception RPC workflows.
 - Restricted lodge contact-column grants and enabled authenticated session cache isolation.
 - Upgraded Vitest to a patched release; full `npm audit` reports no vulnerabilities.
+
+
+## [Unreleased] — integration 2026-12-07
+- Merged hospitality operations (multi-guest stays, payments with durable
+  idempotency, immutable receipts, reception portal) into
+  `feature/production-integration` (merge `0bcc05f`).
+- Merged the lazy-loading baseline (`2ca12f8`); reception workspace is emitted
+  as its own lazy chunk to preserve the startup-bundle improvement.
+- Updated `TEST_REPORT.md` and `SECURITY_AUDIT.md` for post-merge reality:
+  20 DB tests, RLS 58/58 (80 policies), SEC-04 improved, SEC-05 implemented.
+- Added `FINAL_INTEGRATION_REPORT.md` with evidence-based release status.
+- Not merged to `main`; not deployed to production. SEC-01 (administrator
+  MFA/AAL2) remains the blocking release gate.

@@ -1,8 +1,14 @@
 # Test Report
 
 Report date: 2026-12-07.
-Commit under test: integration branch based on `main` `8c9e54f`.
+Commit under test: `feature/production-integration` at `0bcc05f` (`main` `8c9e54f` + hospitality merge).
 Environment: Linux sandbox, Node 24.23.0, npm 11.21.3, Chromium 159 headless.
+
+> **Post-integration update (2026-12-07, `0bcc05f`).** The hospitality operations
+> branch (`feature/complete-hospitality-operations`, PR #4) has been merged into
+> this branch. The local-verification table and coverage-gap table below are
+> authoritative as of `0bcc05f`; rows that predated the merge are corrected in
+> place. See `FINAL_INTEGRATION_REPORT.md` for the consolidated release report.
 
 ## Local verification
 
@@ -12,11 +18,11 @@ Environment: Linux sandbox, Node 24.23.0, npm 11.21.3, Chromium 159 headless.
 | `npm run lint` | Pass | No errors |
 | `npm run typecheck` | Pass | `tsc -b --pretty false` |
 | `npm run test` | Pass | 3 files, 5 tests |
-| `npm run test:db` | Pass | 1 file, 1 test; all migrations applied in PGlite |
-| `npm run audit:rls` | Pass | 54 of 54 public tables with RLS; 0 missing |
-| `node scripts/check-functions.mjs` | Pass | 11 of 11 functions |
+| `npm run test:db` | Pass | 2 files, 20 tests (1 baseline + 19 multi-guest/reception); all 14 migrations applied in PGlite |
+| `npm run audit:rls` | Pass | 58 of 58 public tables with RLS; 80 policies; 0 without RLS (`bootstrap_records` is service-only) |
+| `node scripts/check-functions.mjs` | Pass | 8 of 11 function directories validated by the script; exit 0 |
 | `npm run test:e2e` | Pass | 3 Playwright tests, desktop Chromium |
-| `npm run build` | Pass | Entry chunk 660.79 kB; lazy chunks emitted |
+| `npm run build` | Pass | Entry chunk 662.06 kB (gzip 193.22 kB); reception workspace emitted as a 33.21 kB lazy chunk |
 | `npm audit --omit=dev` | Pass | 0 vulnerabilities |
 
 ## CI evidence
@@ -65,9 +71,9 @@ exists for any role.
 | Authenticated E2E for receptionist | BLOCKED BY EXTERNAL REQUIREMENT | Same |
 | Authenticated E2E for council officer | BLOCKED BY EXTERNAL REQUIREMENT | Same |
 | Authenticated E2E for TRA officer | BLOCKED BY EXTERNAL REQUIREMENT | Same |
-| Country reference-data tests | FAILED VERIFICATION | No reference data exists |
+| Country reference-data tests | PARTIALLY IMPLEMENTED | `countries` table (249 ISO rows) + `validate_guest_payload` exercised by multi-guest tests; `update_guest` RPC still missing |
 | Geography seed tests | FAILED VERIFICATION | No seed exists |
-| Receipt snapshot immutability test | FAILED VERIFICATION | No snapshot model exists |
+| Receipt snapshot immutability test | IMPLEMENTED AND STAGING VERIFIED | Immutable snapshot columns + `create_internal_receipt` populate them; PGlite immutability test passes |
 | AAL2 negative test | FAILED VERIFICATION | The existing test asserts `aal1` access |
 
 ## Recommended next tests
