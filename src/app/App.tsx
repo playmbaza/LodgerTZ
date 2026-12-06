@@ -21,12 +21,18 @@ import { Drawer } from '../components/Drawer'
 
 // Role portals are loaded on demand so the login and registration shell stays small.
 // Keep every portal behind this boundary; eager imports here push recharts-scale
-// dependencies back into the startup bundle.
+// dependencies back into the startup bundle. The reception workspace is lazy too;
+// its suspends are caught by the outer <Suspense> around <Routes>.
 const SystemAdminPortal = lazy(() => import('./SystemAdminPortal').then((module) => ({ default: module.SystemAdminPortal })))
 const LodgeDirectory = lazy(() => import('./portal/LodgeDirectory').then((module) => ({ default: module.LodgeDirectory })))
 const OwnerOnboardingPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.OwnerOnboardingPage })))
 const OwnerStaffPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.OwnerStaffPage })))
 const SetPasswordPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.SetPasswordPage })))
+const ReceptionDashboard = lazy(() => import('./reception/ReceptionWorkspace').then((module) => ({ default: module.ReceptionDashboard })))
+const ReceptionRoomsPage = lazy(() => import('./reception/ReceptionWorkspace').then((module) => ({ default: module.ReceptionRoomsPage })))
+const GuestRegisterPage = lazy(() => import('./reception/ReceptionWorkspace').then((module) => ({ default: module.GuestRegisterPage })))
+const PaymentCollectionPage = lazy(() => import('./reception/ReceptionWorkspace').then((module) => ({ default: module.PaymentCollectionPage })))
+const ReceiptsPage = lazy(() => import('./reception/ReceptionWorkspace').then((module) => ({ default: module.ReceiptsPage })))
 
 const roleLinks: Record<Role, { label: string; to: string; icon: typeof LayoutDashboard }[]> = {
   SYSTEM_ADMIN: [
@@ -71,7 +77,7 @@ const supportedBackendRoutes: Record<Role, string[]> = {
     '/admin/app-management', '/admin/integrations', '/admin/notifications',
     '/admin/audit-logs', '/admin/system-health', '/admin/settings'
   ],
-  RECEPTIONIST: ['/reception/dashboard', '/reception/rooms', '/reception/ledger', '/reception/payments', '/reception/reservations', '/reception/shift'],
+  RECEPTIONIST: ['/reception/dashboard', '/reception/rooms', '/reception/ledger', '/reception/payments', '/reception/reservations', '/reception/receipts', '/reception/shift'],
   LODGE_OWNER: ['/owner/dashboard', '/owner/guest-ledger', '/owner/revenue', '/owner/staff'],
   COUNCIL_OFFICER: ['/council/dashboard', '/council/lodges'],
   TRA_OFFICER: ['/tra/dashboard', '/tra/taxpayers']
@@ -373,7 +379,7 @@ function PortalPage() {
     enabled: backendMode && role === 'RECEPTIONIST',
     queryFn: async () => {
       if (!supabase) throw new Error('Supabase is not configured.')
-      const { data, error } = await supabase.from('rooms').select('id,lodge_id,number,room_type,rate,status').eq('lodge_id', lodgeId).order('number')
+      const { data, error } = await supabase.from('rooms').select('id,lodge_id,number,room_type,rate,status,max_occupancy,additional_guest_charge').eq('lodge_id', lodgeId).order('number')
       if (error) throw error
       return data
     }
@@ -440,6 +446,14 @@ function PortalPage() {
   }
   if (backendMode && role && !supportedBackendRoutes[role].includes(location.pathname)) {
     return <ComingSoon title="Not connected yet" description="This page will show live lodge data once it is connected. Nothing here is out of date." />
+  }
+
+  if (backendMode && role === 'RECEPTIONIST') {
+    if (location.pathname === '/reception/dashboard') return <ReceptionDashboard lodgeId={lodgeId} />
+    if (location.pathname === '/reception/rooms') return <ReceptionRoomsPage lodgeId={lodgeId} />
+    if (location.pathname === '/reception/ledger') return <GuestRegisterPage lodgeId={lodgeId} />
+    if (location.pathname === '/reception/payments') return <PaymentCollectionPage lodgeId={lodgeId} />
+    if (location.pathname === '/reception/receipts') return <ReceiptsPage lodgeId={lodgeId} />
   }
 
   if (location.pathname.endsWith('/rooms') && role === 'RECEPTIONIST') {

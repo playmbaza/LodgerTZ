@@ -26,11 +26,12 @@ export interface Database {
       }>
       rooms: Table<{
         id: string; lodge_id: string; number: string; room_type: string
-        rate: number; status: string
+        rate: number; status: string; max_occupancy: number; additional_guest_charge: number
       }>
       room_categories: Table<{
         id: string; lodge_id: string; name: string; default_rate: number
         active: boolean; created_at: string; updated_at: string
+        max_occupancy: number; additional_guest_charge: number
       }>
       tax_configurations: Table<{
         id: string; tax_type: string; jurisdiction_id: string | null; rate: number
@@ -47,12 +48,18 @@ export interface Database {
         id: string; lodge_id: string; full_name: string; phone: string | null
         id_type: string; id_number: string; residence: string | null
         nationality: string | null; purpose: string | null
+        email: string | null; id_issuing_country: string | null
+        residence_country: string | null; residence_region: string | null
+        residence_district: string | null; residence_council: string | null
+        residence_ward: string | null; guardian_contact: string | null
+        relationship_to_primary: string | null; created_at: string
       }>
       stays: Table<{
         id: string; lodge_id: string; room_id: string; guest_id: string
         check_in: string; expected_out: string; check_out: string | null
         rate: number; nights: number; created_by: string | null; request_id: string
         overdue_flagged_at: string | null
+        additional_guest_charge_total: number; guest_count_at_checkin: number
       }>
       payments: Table<{
         id: string; lodge_id: string; stay_id: string; amount: number
@@ -114,6 +121,32 @@ export interface Database {
       receipts: Table<{
         id: string; lodge_id: string; payment_id: string; receipt_code: string; status: string
         created_by: string; request_id: string; created_at: string
+        guest_name_snapshot: string | null; room_number_snapshot: string | null
+        amount_snapshot: number | null; method_snapshot: string | null
+        rate_snapshot: number | null; nights_snapshot: number | null
+        check_in_snapshot: string | null; expected_out_snapshot: string | null
+        total_paid_at_issuance: number | null; outstanding_at_issuance: number | null
+        classification: string
+      }>
+      countries: Table<{
+        iso_alpha2: string; name: string; calling_code: string | null; active: boolean
+      }>
+      stay_guests: Table<{
+        id: string; lodge_id: string; stay_id: string; guest_id: string
+        is_primary: boolean; relationship: string | null
+        checked_in_at: string; checked_out_at: string | null
+        created_by: string | null; request_id: string | null; created_at: string
+      }>
+      stay_transfers: Table<{
+        id: string; lodge_id: string; stay_id: string; from_room_id: string
+        to_room_id: string; rate_before: number; rate_after: number
+        reason: string | null; created_by: string; request_id: string; created_at: string
+      }>
+      payment_attempts: Table<{
+        request_id: string; lodge_id: string; stay_id: string; amount: number
+        method: string | null; fingerprint: string; status: string
+        payment_id: string | null; error: string | null; created_by: string | null
+        created_at: string; settled_at: string | null
       }>
       staff_shifts: Table<{
         id: string; lodge_id: string; user_id: string; opened_at: string; closed_at: string | null
@@ -519,6 +552,46 @@ export interface Database {
         Args: { p_user_id: string; p_permission_key: string; p_reason: string }
         Returns: undefined
       }
+      check_in_multi_guest: {
+        Args: {
+          p_room: string; p_nights: number; p_guests: Json
+          p_amount: number; p_method: string | null
+          p_checkin_request: string; p_payment_request: string | null
+        }
+        Returns: { stay_id: string; payment_id: string | null }[]
+      }
+      add_guest_to_stay: { Args: { p_stay: string; p_guest: Json; p_request: string }; Returns: string }
+      checkout_guest: { Args: { p_stay_guest: string }; Returns: undefined }
+      reassign_primary_guest: { Args: { p_stay: string; p_new_guest_id: string }; Returns: undefined }
+      transfer_room: {
+        Args: { p_stay: string; p_to_room: string; p_new_rate: number | null; p_reason: string | null; p_request: string }
+        Returns: string
+      }
+      reject_refund: { Args: { p_refund: string; p_reason: string }; Returns: undefined }
+      settle_refund: { Args: { p_refund: string; p_request: string }; Returns: undefined }
+      recover_payment: {
+        Args: { p_request: string }
+        Returns: { request_id: string; status: string; payment_id: string | null; amount: number; method: string | null; stay_id: string }[]
+      }
+      recover_receipt: { Args: { p_payment: string; p_request: string }; Returns: string }
+      configure_room_capacity: {
+        Args: { p_room: string; p_max_occupancy: number; p_additional_guest_charge: number }
+        Returns: undefined
+      }
+      get_reception_dashboard: { Args: Record<string, never>; Returns: Json }
+      search_guests: {
+        Args: { p_query: string | null; p_filters: Json; p_limit: number; p_offset: number }
+        Returns: {
+          id: string; lodge_id: string; full_name: string; phone: string | null
+          citizenship: string | null; residence_country: string | null
+          id_type: string; id_number: string; stay_id: string | null
+          room_number: string | null; is_primary: boolean; is_active: boolean; created_at: string
+        }[]
+      }
+      get_stay_guests: { Args: { p_stay: string }; Returns: Json }
+      get_payment_history: { Args: { p_stay: string }; Returns: Json }
+      get_receipt_detail: { Args: { p_receipt: string }; Returns: Json }
+      get_payment_collection: { Args: { p_limit: number; p_offset: number }; Returns: Json }
     }
     Enums: { portal_role: Role }
     CompositeTypes: Record<string, never>
