@@ -20,6 +20,7 @@ import { LocationsPage, type JurisdictionRow } from './admin/LocationsPage'
 import { PermissionsPage } from './admin/PermissionsPage'
 import { NotificationsPage, type AnnouncementRow } from './admin/NotificationsPage'
 import { IntegrationsPage, type IntegrationEventRow } from './admin/IntegrationsPage'
+import { AuditLogsPage, type AuditRow } from './admin/AuditLogsPage'
 import { SettingEditor } from '../components/SettingEditor'
 import { humanize, shortId, targetLabel, formatSettingValue, settingKind } from '../lib/format'
 import { SkeletonKpiRow, SkeletonTable } from '../components/Skeleton'
@@ -1074,7 +1075,11 @@ export function SystemAdminPortal() {
       busy={announcementBusy}
       onPublish={createAnnouncement}
     />}
-    {section === 'audit-logs' && <DataTable title="Immutable administrative activity" error={auditQuery.error ? getSupabaseError(auditQuery.error) : null} pending={auditQuery.isPending} columns={['Time', 'Actor', 'Action', 'Target', 'Reason']} rows={(auditQuery.data ?? []).map((row) => [formatDate(row.created_at), <span title={row.actor_id}>{shortId(row.actor_id)}</span>, humanize(row.action), targetLabel(row.target_type, row.target_id), row.reason])} />}
+    {section === 'audit-logs' && <AuditLogsPage
+      entries={auditQuery.data as AuditRow[] | undefined}
+      pending={auditQuery.isPending}
+      error={auditQuery.error ? getSupabaseError(auditQuery.error) : null}
+    />}
     {section === 'system-health' && <>
       <div className="kpi-grid">
         <Kpi label="Database health" value={dashboardQuery.data?.database_health ?? 'Unknown'} />
