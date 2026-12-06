@@ -1,3 +1,4 @@
+import { CountryField } from '../components/CountryField'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -827,13 +828,13 @@ function SupabaseCheckInDrawer({ room, onClose, onComplete }: { room: SupabaseRo
         <SubmitButton busy={busy} form="checkin-form" className="primary" idle="Confirm check-in" pending="Saving…" />
       </>}
     >
-      <form id="checkin-form" className="form-grid" onSubmit={(event) => void submit(event)} noValidate>
+      <form id="checkin-form" className="form-grid" onSubmit={(event) => void submit(event)}>
         <TextField name="name" label="Full name" required maxLength={200} autoComplete="off" />
         <TextField name="phone" type="tel" label="Phone number" required maxLength={32} placeholder="+255 700 000 000" autoComplete="off" />
         <SelectField name="idType" label="ID type" options={['NIDA', 'Voter ID', 'Passport', 'Driving License']} />
         <TextField name="idNumber" label="ID number" required maxLength={100} autoComplete="off" />
-        <TextField name="nationality" label="Nationality" defaultValue="Tanzania" />
-        <TextField name="residence" label="Residence" />
+        <CountryField name="nationality" label="Citizenship / Nationality" />
+        <CountryField name="residence" label="Country of residence" />
         <TextField name="purpose" label="Purpose of visit" />
         <TextField type="number" min={1} max={365} label="Number of nights" value={nights} onChange={(event) => setNights(Number(event.target.value))} />
         <SelectField name="method" label="Payment method" options={['Cash', 'M-Pesa', 'Mixx by Yas', 'Airtel Money', 'HaloPesa', 'Bank transfer', 'Card']} />
