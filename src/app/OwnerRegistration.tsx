@@ -237,7 +237,7 @@ export function OwnerOnboardingPage() {
     const district = jurisdictions.find((item) => item.id === selectedDistrict)
     const council = jurisdictions.find((item) => item.id === selectedCouncil)
     const ward = jurisdictions.find((item) => item.id === selectedWard)
-    if (!region || !district || !council || !ward) {
+    if (!region || region.level !== 'REGION' || !district || district.level !== 'DISTRICT' || district.parent_id !== region.id || !council || council.level !== 'COUNCIL' || council.parent_id !== district.id || !ward || ward.level !== 'WARD' || ward.parent_id !== council.id) {
       setError('Choose an active region, district, council, and ward configured by the administrator.')
       return
     }
