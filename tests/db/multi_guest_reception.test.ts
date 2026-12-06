@@ -1,0 +1,377 @@
+import { readFile, readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { PGlite } from '@electric-sql/pglite'
+
+// Acceptance coverage for the multi-guest + reception-completion migration
+// (20261206180000_multi_guest_reception_completion.sql). Runs every migration
+// in an ephemeral PostgreSQL-in-WASM database, then exercises the new RPCs and
+// the redefined financial/guest workflows against the real SQL. Each test that
+// needs a stay uses its own fresh room so payment/guest state never leaks
+// between tests.
+
+const ids = {
+  lodgeOne: '10000000-0000-4000-8000-000000000001',
+  lodgeTwo: '10000000-0000-4000-8000-000000000002',
+  roomOne: '20000000-0000-4000-8000-000000000001',   // multi-guest 3 (max 3)
+  roomTwo: '20000000-0000-4000-8000-000000000002',   // capacity reject
+  roomThree: '20000000-0000-4000-8000-000000000003', // mobile reject
+  roomFour: '20000000-0000-4000-8000-000000000004',  // international guest
+  roomFive: '20000000-0000-4000-8000-000000000005',  // TZ hierarchy reject + transfer target
+  roomSix: '20000000-0000-4000-8000-000000000006',   // add accompanying (max 2)
+  roomSeven: '20000000-0000-4000-8000-000000000007', // payments
+  roomEight: '20000000-0000-4000-8000-000000000008', // recover payment
+  roomNine: '20000000-0000-4000-8000-000000000009',  // receipt immutable
+  roomTen: '20000000-0000-4000-8000-000000000010',   // transfer source
+  roomOtherLodge: '20000000-0000-4000-8000-000000000011', // lodgeTwo
+  receptionist: '30000000-0000-4000-8000-000000000001',
+  receptionistTwo: '30000000-0000-4000-8000-000000000010',
+  owner: '30000000-0000-4000-8000-000000000002',
+  region: '40000000-0000-4000-8000-000000000001',
+  district: '40000000-0000-4000-8000-000000000002',
+  council: '40000000-0000-4000-8000-000000000003',
+  ward: '40000000-0000-4000-8000-000000000004'
+}
+
+async function actAs(db: PGlite, userId: string) {
+  await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [userId])
+}
+
+// A single guest payload (object). Wrap in [ ] for check_in_multi_guest; pass
+// directly for add_guest_to_stay.
+function guest(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    full_name: 'Primary Guest',
+    phone: '+255712100200',
+    id_type: 'NIDA',
+    id_number: 'NIDA-0001',
+    citizenship_iso: 'TZ',
+    residence_iso: 'TZ',
+    region: 'Dar es Salaam',
+    district: 'Ilala',
+    council: 'Ilala Municipal',
+    ward: 'Kivukoni',
+    email: '',
+    guardian_contact: '',
+    relationship: '',
+    ...extra
+  }
+}
+
+const intl = (over: Record<string, string>) => guest({
+  citizenship_iso: 'US', residence_iso: 'US',
+  region: '', district: '', council: '', ward: '', ...over
+})
+
+async function checkInOne(db: PGlite, roomId: string, g: Record<string, string>, req: string) {
+  const res = await db.query<{ stay_id: string }>(
+    `select * from public.check_in_multi_guest($1, 2, $2::jsonb, 0, null, $3, null)`,
+    [roomId, JSON.stringify([g]), req]
+  )
+  return res.rows[0].stay_id
+}
+
+describe('Multi-guest and reception-completion workflows', () => {
+  let database: PGlite
+
+  beforeAll(async () => {
+    database = new PGlite()
+    await database.exec(`
+      create role anon nologin;
+      create role authenticated nologin;
+      create role service_role nologin bypassrls;
+      create schema auth;
+      create table auth.users(id uuid primary key, email text unique, email_confirmed_at timestamptz);
+      create function auth.uid() returns uuid language sql stable as $$
+        select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+      $$;
+      create function auth.jwt() returns jsonb language sql stable as $$
+        select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb
+      $$;
+      grant usage on schema auth to anon, authenticated;
+      grant execute on function auth.uid() to anon, authenticated;
+      grant execute on function auth.jwt() to anon, authenticated;
+      create schema storage;
+      grant usage on schema storage to authenticated;
+      create table storage.buckets(id text primary key, name text unique not null, public boolean not null default false, file_size_limit bigint, allowed_mime_types text[]);
+      create table storage.objects(id uuid primary key default gen_random_uuid(), bucket_id text not null, name text not null, owner_id uuid);
+      alter table storage.objects enable row level security;
+      grant select, insert, delete on storage.objects to authenticated;
+      create function storage.foldername(p_name text) returns text[] language sql immutable as $$
+        select regexp_split_to_array(p_name, '/')
+      $$;
+      create schema if not exists cron;
+      create table if not exists cron.job(jobid bigint primary key, jobname text unique not null, schedule text, command text, database text, username text, active boolean);
+      create or replace function cron.schedule(p_name text, p_schedule text, p_command text) returns bigint language plpgsql as $$
+      declare v_id bigint;
+      begin
+        select coalesce(max(jobid), 0) + 1 into v_id from cron.job;
+        insert into cron.job(jobid, jobname, schedule, command, database, username, active)
+        values (v_id, p_name, p_schedule, p_command, 'postgres', 'postgres', true)
+        on conflict (jobname) do update set schedule = excluded.schedule, command = excluded.command, active = true
+        returning jobid into v_id;
+        return v_id;
+      end $$;
+    `)
+
+    const migrationFiles = (await readdir(join(process.cwd(), 'supabase', 'migrations')))
+      .filter((file) => file.endsWith('.sql'))
+      .sort()
+    for (const migration of migrationFiles) {
+      const source = await readFile(join(process.cwd(), 'supabase', 'migrations', migration), 'utf8')
+      await database.exec(source)
+    }
+
+    await database.exec(`
+      insert into public.lodges(id,name,owner_name,region,district,council,ward,tin,license_no) values
+        ('${ids.lodgeOne}','Test Lodge','Test Owner','Test Region','Test District','Test Council','Central','900-111-001','TEST-001'),
+        ('${ids.lodgeTwo}','Other Lodge','Other Owner','Other Region','Other District','Other Council','North','900-111-002','TEST-002');
+      insert into public.rooms(id,lodge_id,number,room_type,rate) values
+        ('${ids.roomOne}','${ids.lodgeOne}','101','Single',1000),
+        ('${ids.roomTwo}','${ids.lodgeOne}','102','Single',1000),
+        ('${ids.roomThree}','${ids.lodgeOne}','103','Single',1000),
+        ('${ids.roomFour}','${ids.lodgeOne}','104','Single',1000),
+        ('${ids.roomFive}','${ids.lodgeOne}','105','Single',1000),
+        ('${ids.roomSix}','${ids.lodgeOne}','106','Single',1000),
+        ('${ids.roomSeven}','${ids.lodgeOne}','107','Single',1000),
+        ('${ids.roomEight}','${ids.lodgeOne}','108','Single',1000),
+        ('${ids.roomNine}','${ids.lodgeOne}','109','Single',1000),
+        ('${ids.roomTen}','${ids.lodgeOne}','110','Single',1000),
+        ('${ids.roomOtherLodge}','${ids.lodgeTwo}','201','Single',1000);
+      update public.rooms set max_occupancy = 3 where id = '${ids.roomOne}';
+      insert into auth.users(id,email,email_confirmed_at) values
+        ('${ids.receptionist}','reception@example.test',now()),
+        ('${ids.receptionistTwo}','reception2@example.test',now()),
+        ('${ids.owner}','owner@example.test',now());
+      insert into public.profiles(user_id,role,lodge_id,email,email_verified) values
+        ('${ids.receptionist}','RECEPTIONIST','${ids.lodgeOne}','reception@example.test',true),
+        ('${ids.receptionistTwo}','RECEPTIONIST','${ids.lodgeTwo}','reception2@example.test',true),
+        ('${ids.owner}','LODGE_OWNER','${ids.lodgeOne}','owner@example.test',true);
+      insert into public.lodge_memberships(lodge_id,user_id,membership_role,assigned_by) values
+        ('${ids.lodgeOne}','${ids.receptionist}','RECEPTIONIST','${ids.owner}'),
+        ('${ids.lodgeTwo}','${ids.receptionistTwo}','RECEPTIONIST','${ids.owner}'),
+        ('${ids.lodgeOne}','${ids.owner}','LODGE_OWNER','${ids.owner}');
+      insert into public.geographic_jurisdictions(id,level,name,active) values ('${ids.region}','REGION','Dar es Salaam',true);
+      insert into public.geographic_jurisdictions(id,parent_id,level,name,active) values
+        ('${ids.district}','${ids.region}','DISTRICT','Ilala',true),
+        ('${ids.council}','${ids.district}','COUNCIL','Ilala Municipal',true),
+        ('${ids.ward}','${ids.council}','WARD','Kivukoni',true);
+    `)
+  })
+
+  afterAll(async () => { await database?.close() })
+
+  it('runs a multi-guest check-in with three guests and an initial payment', async () => {
+    await actAs(database, ids.receptionist)
+    const guests = JSON.stringify([
+      guest({ full_name: 'Amina Primary', email: 'amina@example.test', id_number: 'A-1' }),
+      intl({ full_name: 'Bwana Colleague', phone: '+255722111222', id_type: 'Passport', id_number: 'P-2', relationship: 'Colleague' }),
+      intl({ full_name: 'Mtoto Dependant', phone: '', guardian_contact: '+255733444555', id_type: 'Passport', id_number: 'P-3', relationship: 'Child' })
+    ])
+    const res = await database.query<{ stay_id: string; payment_id: string }>(
+      `select * from public.check_in_multi_guest($1, 2, $2::jsonb, 600, 'Cash', $3, $4)`,
+      [ids.roomOne, guests, '11111111-0000-4000-8000-000000000001', '11111111-0000-4000-8000-000000000002']
+    )
+    expect(res.rows[0].stay_id).toBeTruthy()
+    expect(res.rows[0].payment_id).toBeTruthy()
+    const active = await database.query<{ count: string }>(`select count(*) from public.stay_guests where stay_id=$1 and checked_out_at is null`, [res.rows[0].stay_id])
+    expect(Number(active.rows[0].count)).toBe(3)
+    const primaries = await database.query<{ count: string }>(`select count(*) from public.stay_guests where stay_id=$1 and is_primary and checked_out_at is null`, [res.rows[0].stay_id])
+    expect(Number(primaries.rows[0].count)).toBe(1)
+    const emailRow = await database.query<{ email: string | null }>(`select email from public.guests where full_name='Amina Primary' order by created_at desc limit 1`)
+    expect(emailRow.rows[0].email).toBe('amina@example.test')
+  })
+
+  it('enforces room capacity at multi-guest check-in', async () => {
+    await actAs(database, ids.receptionist)
+    const four = JSON.stringify([guest({ id_number: 'C-1' }), guest({ id_number: 'C-2' }), guest({ id_number: 'C-3' }), guest({ id_number: 'C-4' })])
+    await expect(database.query(`select * from public.check_in_multi_guest($1, 1, $2::jsonb, 0, null, $3, null)`, [ids.roomTwo, four, '22222222-0000-4000-8000-000000000001'])).rejects.toThrow(/capacity/i)
+  })
+
+  it('validates the mandatory mobile number (E.164)', async () => {
+    await actAs(database, ids.receptionist)
+    const bad = JSON.stringify([guest({ phone: '0700', id_number: 'M-1' })])
+    await expect(database.query(`select * from public.check_in_multi_guest($1, 1, $2::jsonb, 0, null, $3, null)`, [ids.roomThree, bad, '22222222-0000-4000-8000-000000000002'])).rejects.toThrow(/mobile/i)
+  })
+
+  it('accepts an international guest without Tanzanian location fields', async () => {
+    await actAs(database, ids.receptionist)
+    const stay = await checkInOne(database, ids.roomFour, intl({ full_name: 'Foreign Visitor', phone: '+14155550100', id_type: 'Passport', id_number: 'US-9' }), '22222222-0000-4000-8000-000000000003')
+    expect(stay).toBeTruthy()
+  })
+
+  it('rejects an invalid Tanzanian geographical hierarchy', async () => {
+    await actAs(database, ids.receptionist)
+    const badTz = JSON.stringify([guest({ id_number: 'T-1', district: 'Nonexistent District' })])
+    await expect(database.query(`select * from public.check_in_multi_guest($1, 1, $2::jsonb, 0, null, $3, null)`, [ids.roomFive, badTz, '22222222-0000-4000-8000-000000000004'])).rejects.toThrow(/district/i)
+  })
+
+  it('blocks check-in into an occupied room', async () => {
+    await actAs(database, ids.receptionist)
+    const oneGuest = JSON.stringify([guest({ id_number: 'OCC-1' })])
+    await expect(database.query(`select * from public.check_in_multi_guest($1, 1, $2::jsonb, 0, null, $3, null)`, [ids.roomOne, oneGuest, '33333333-0000-4000-8000-000000000001'])).rejects.toThrow(/check-in/i)
+  })
+
+  it('adds an accompanying guest to an existing stay and enforces capacity', async () => {
+    await actAs(database, ids.receptionist)
+    const stayId = await checkInOne(database, ids.roomSix, intl({ full_name: 'Solo Starter', phone: '+255700000001', id_number: 'SOLO-1' }), '44444444-0000-4000-8000-000000000001')
+    const add = await database.query<{ add_guest_to_stay: string }>(
+      `select public.add_guest_to_stay($1, $2::jsonb, $3)`,
+      [stayId, JSON.stringify(intl({ full_name: 'Joining Guest', phone: '+255700000002', id_number: 'JOIN-1', relationship: 'Spouse' })), '44444444-0000-4000-8000-000000000002']
+    )
+    expect(add.rows[0].add_guest_to_stay).toBeTruthy()
+    await expect(database.query(`select public.add_guest_to_stay($1, $2::jsonb, $3)`,
+      [stayId, JSON.stringify(intl({ full_name: 'Third Guest', phone: '+255700000003', id_number: 'JOIN-2' })), '44444444-0000-4000-8000-000000000003']
+    )).rejects.toThrow(/capacity/i)
+  })
+
+  it('checks out an accompanying guest independently and preserves history', async () => {
+    await actAs(database, ids.receptionist)
+    const stay = await database.query<{ id: string }>(`select id from public.stays where room_id=$1 and check_out is null`, [ids.roomSix])
+    const accompanying = await database.query<{ id: string }>(`select id from public.stay_guests where stay_id=$1 and is_primary=false and checked_out_at is null limit 1`, [stay.rows[0].id])
+    await database.query(`select public.checkout_guest($1)`, [accompanying.rows[0].id])
+    const active = await database.query<{ count: string }>(`select count(*) from public.stay_guests where stay_id=$1 and checked_out_at is null`, [stay.rows[0].id])
+    expect(Number(active.rows[0].count)).toBe(1)
+    const history = await database.query<{ count: string }>(`select count(*) from public.stay_guests where stay_id=$1 and checked_out_at is not null`, [stay.rows[0].id])
+    expect(Number(history.rows[0].count)).toBe(1)
+  })
+
+  it('refuses to check out the primary while other active guests remain', async () => {
+    await actAs(database, ids.receptionist)
+    const stay = await database.query<{ id: string }>(`select id from public.stays where room_id=$1 and check_out is null`, [ids.roomOne])
+    const primary = await database.query<{ id: string }>(`select id from public.stay_guests where stay_id=$1 and is_primary and checked_out_at is null`, [stay.rows[0].id])
+    await expect(database.query(`select public.checkout_guest($1)`, [primary.rows[0].id])).rejects.toThrow(/reassign/i)
+  })
+
+  it('reassigns the primary guest and keeps exactly one primary', async () => {
+    await actAs(database, ids.receptionist)
+    const stay = await database.query<{ id: string }>(`select id from public.stays where room_id=$1 and check_out is null`, [ids.roomOne])
+    const accompanying = await database.query<{ guest_id: string }>(`select guest_id from public.stay_guests where stay_id=$1 and is_primary=false and checked_out_at is null limit 1`, [stay.rows[0].id])
+    await database.query(`select public.reassign_primary_guest($1, $2)`, [stay.rows[0].id, accompanying.rows[0].guest_id])
+    const primaries = await database.query<{ count: string }>(`select count(*) from public.stay_guests where stay_id=$1 and is_primary and checked_out_at is null`, [stay.rows[0].id])
+    expect(Number(primaries.rows[0].count)).toBe(1)
+    const newPrimary = await database.query<{ guest_id: string }>(`select guest_id from public.stay_guests where stay_id=$1 and is_primary and checked_out_at is null`, [stay.rows[0].id])
+    expect(newPrimary.rows[0].guest_id).toBe(accompanying.rows[0].guest_id)
+  })
+
+  it('records partial and full payments, blocks overpayment and duplicates', async () => {
+    await actAs(database, ids.receptionist)
+    const stayId = await checkInOne(database, ids.roomSeven, intl({ full_name: 'Payer', phone: '+255740000001', id_number: 'PAY-1' }), '55555555-0000-4000-8000-000000000001')
+    const stay = await database.query<{ rate: string; nights: string }>(`select rate, nights from public.stays where id=$1`, [stayId])
+    const booked = Number(stay.rows[0].rate) * Number(stay.rows[0].nights)
+    const partial = await database.query<{ record_partial_payment: string }>(`select public.record_partial_payment($1, $2, 'Cash', $3)`, [stayId, Math.floor(booked / 2), '55555555-0000-4000-8000-000000000002'])
+    expect(partial.rows[0].record_partial_payment).toBeTruthy()
+    const full = await database.query<{ record_payment: string }>(`select public.record_payment($1, $2, 'M-Pesa', $3)`, [stayId, booked - Math.floor(booked / 2), '55555555-0000-4000-8000-000000000003'])
+    expect(full.rows[0].record_payment).toBeTruthy()
+    await expect(database.query(`select public.record_payment($1, 1, 'Cash', $2)`, [stayId, '55555555-0000-4000-8000-000000000004'])).rejects.toThrow(/amount/i)
+    const before = await database.query<{ count: string }>(`select count(*) from public.payments where stay_id=$1`, [stayId])
+    const dup = await database.query<{ record_payment: string }>(`select public.record_payment($1, $2, 'M-Pesa', $3)`, [stayId, booked - Math.floor(booked / 2), '55555555-0000-4000-8000-000000000003'])
+    expect(dup.rows[0].record_payment).toBe(full.rows[0].record_payment)
+    const after = await database.query<{ count: string }>(`select count(*) from public.payments where stay_id=$1`, [stayId])
+    expect(Number(after.rows[0].count)).toBe(Number(before.rows[0].count))
+  })
+
+  it('recovers a payment after a lost response and rejects divergent retries', async () => {
+    await actAs(database, ids.receptionist)
+    const stayId = await checkInOne(database, ids.roomEight, intl({ full_name: 'Recover', phone: '+255740000002', id_number: 'REC-1' }), '66666666-0000-4000-8000-000000000001')
+    const req = '77777777-0000-4000-8000-000000000001'
+    const paid = await database.query<{ record_payment: string }>(`select public.record_payment($1, 50, 'Cash', $2)`, [stayId, req])
+    const rec = await database.query<{ status: string; payment_id: string }>(`select * from public.recover_payment($1)`, [req])
+    expect(rec.rows[0].status).toBe('SETTLED')
+    expect(rec.rows[0].payment_id).toBe(paid.rows[0].record_payment)
+    await expect(database.query(`select public.record_payment($1, 99, 'Cash', $2)`, [stayId, req])).rejects.toThrow(/already used/i)
+  })
+
+  it('issues an idempotent receipt with an immutable snapshot', async () => {
+    await actAs(database, ids.receptionist)
+    const stayId = await checkInOne(database, ids.roomNine, intl({ full_name: 'Receipt', phone: '+255740000003', id_number: 'RCP-1' }), '88888888-0000-4000-8000-000000000001')
+    await database.query(`select public.record_payment($1, 100, 'Cash', $2)`, [stayId, '88888888-0000-4000-8000-000000000010'])
+    const payment = await database.query<{ id: string }>(`select id from public.payments where stay_id=$1 order by received_at desc limit 1`, [stayId])
+    const r1 = await database.query<{ create_internal_receipt: string }>(`select public.create_internal_receipt($1, $2)`, [payment.rows[0].id, '88888888-0000-4000-8000-000000000002'])
+    const r2 = await database.query<{ create_internal_receipt: string }>(`select public.create_internal_receipt($1, $2)`, [payment.rows[0].id, '88888888-0000-4000-8000-000000000002'])
+    expect(r2.rows[0].create_internal_receipt).toBe(r1.rows[0].create_internal_receipt)
+    const receiptCount = await database.query<{ count: string }>(`select count(*) from public.receipts where payment_id=$1`, [payment.rows[0].id])
+    expect(Number(receiptCount.rows[0].count)).toBe(1)
+    const snap = await database.query<{ total_paid_at_issuance: string }>(`select total_paid_at_issuance from public.receipts where id=$1`, [r1.rows[0].create_internal_receipt])
+    const issued = snap.rows[0].total_paid_at_issuance
+    await database.query(`select public.record_payment($1, 50, 'Cash', $2)`, [stayId, '88888888-0000-4000-8000-000000000011'])
+    const after = await database.query<{ total_paid_at_issuance: string }>(`select total_paid_at_issuance from public.receipts where id=$1`, [r1.rows[0].create_internal_receipt])
+    expect(after.rows[0].total_paid_at_issuance).toBe(issued)
+  })
+
+  it('transfers a stay to another room preserving guests and payments', async () => {
+    await actAs(database, ids.receptionist)
+    const stayId = await checkInOne(database, ids.roomTen, intl({ full_name: 'Transfer', phone: '+255740000004', id_number: 'TRN-1' }), '99999999-0000-4000-8000-000000000001')
+    await database.query(`select public.add_guest_to_stay($1, $2::jsonb, $3)`, [stayId, JSON.stringify(intl({ full_name: 'Transfer Two', phone: '+255740000005', id_number: 'TRN-2', relationship: 'Sibling' })), '99999999-0000-4000-8000-000000000002'])
+    await database.query(`select public.record_payment($1, 50, 'Cash', $2)`, [stayId, '99999999-0000-4000-8000-000000000003'])
+    const guestsBefore = await database.query<{ count: string }>(`select count(*) from public.stay_guests where stay_id=$1`, [stayId])
+    const paymentsBefore = await database.query<{ count: string }>(`select count(*) from public.payments where stay_id=$1`, [stayId])
+    await database.query(`select public.transfer_room($1, $2, null, 'Upgraded room', $3)`, [stayId, ids.roomFive, '99999999-0000-4000-8000-000000000004'])
+    const moved = await database.query<{ room_id: string }>(`select room_id from public.stays where id=$1`, [stayId])
+    expect(moved.rows[0].room_id).toBe(ids.roomFive)
+    const guestsAfter = await database.query<{ count: string }>(`select count(*) from public.stay_guests where stay_id=$1`, [stayId])
+    const paymentsAfter = await database.query<{ count: string }>(`select count(*) from public.payments where stay_id=$1`, [stayId])
+    expect(Number(guestsAfter.rows[0].count)).toBe(Number(guestsBefore.rows[0].count))
+    expect(Number(paymentsAfter.rows[0].count)).toBe(Number(paymentsBefore.rows[0].count))
+  })
+
+  it('extends the transferred stay through the existing extend_stay RPC', async () => {
+    await actAs(database, ids.receptionist)
+    const stay = await database.query<{ id: string }>(`select id from public.stays where room_id=$1 and check_out is null`, [ids.roomFive])
+    const newOut = new Date(Date.now() + 6 * 86400000).toISOString()
+    await database.query(`select public.extend_stay($1, $2, $3)`, [stay.rows[0].id, newOut, 'aaaaaaaa-0000-4000-8000-000000000001'])
+    const after = await database.query<{ nights: string }>(`select nights from public.stays where id=$1`, [stay.rows[0].id])
+    expect(Number(after.rows[0].nights)).toBeGreaterThan(2)
+  })
+
+  it('runs the full refund workflow: request, authorize, settle, and reject', async () => {
+    await actAs(database, ids.receptionist)
+    const stay = await database.query<{ id: string }>(`select id from public.stays where room_id=$1`, [ids.roomSeven])
+    const payment = await database.query<{ id: string }>(`select id from public.payments where stay_id=$1 order by received_at desc limit 1`, [stay.rows[0].id])
+    // request both refunds as the receptionist (request_refund is RECEPTIONIST-scoped)
+    const refund = await database.query<{ request_refund: string }>(`select public.request_refund($1, 10, 'GOODWILL', $2)`, [payment.rows[0].id, 'bbbbbbbb-0000-4000-8000-000000000001'])
+    expect(refund.rows[0].request_refund).toBeTruthy()
+    const r2 = await database.query<{ request_refund: string }>(`select public.request_refund($1, 5, 'OTHER', $2)`, [payment.rows[0].id, 'bbbbbbbb-0000-4000-8000-000000000003'])
+    expect(r2.rows[0].request_refund).toBeTruthy()
+    // authorize + settle + reject are LODGE_OWNER-scoped
+    await actAs(database, ids.owner)
+    await database.query(`select public.authorize_refund($1)`, [refund.rows[0].request_refund])
+    await database.query(`select public.settle_refund($1, $2)`, [refund.rows[0].request_refund, 'bbbbbbbb-0000-4000-8000-000000000002'])
+    const settled = await database.query<{ status: string }>(`select status from public.refunds where id=$1`, [refund.rows[0].request_refund])
+    expect(settled.rows[0].status).toBe('SETTLED')
+    await database.query(`select public.reject_refund($1, 'Not eligible')`, [r2.rows[0].request_refund])
+    const rejected = await database.query<{ status: string }>(`select status from public.refunds where id=$1`, [r2.rows[0].request_refund])
+    expect(rejected.rows[0].status).toBe('REJECTED')
+  })
+
+  it('opens and reconciles a staff shift', async () => {
+    await actAs(database, ids.receptionist)
+    const shift = await database.query<{ open_staff_shift: string }>(`select public.open_staff_shift(500, $1)`, ['cccccccc-0000-4000-8000-000000000001'])
+    expect(shift.rows[0].open_staff_shift).toBeTruthy()
+    const close = await database.query<{ difference: string }>(`select * from public.close_staff_shift($1, 600)`, [shift.rows[0].open_staff_shift])
+    expect(close.rows[0].difference).toBeDefined()
+  })
+
+  it('rejects cross-lodge access by a receptionist of another lodge', async () => {
+    await actAs(database, ids.receptionistTwo)
+    const ci = await database.query<{ stay_id: string }>(
+      `select * from public.check_in_multi_guest($1, 1, $2::jsonb, 0, null, $3, null)`,
+      [ids.roomOtherLodge, JSON.stringify([intl({ full_name: 'Other Lodge Guest', phone: '+255760000001', id_number: 'OL-1' })]), 'dddddddd-0000-4000-8000-000000000001']
+    )
+    const otherStay = ci.rows[0].stay_id
+    await actAs(database, ids.receptionist)
+    await expect(database.query(`select public.add_guest_to_stay($1, $2::jsonb, $3)`,
+      [otherStay, JSON.stringify(intl({ full_name: 'Intruder', phone: '+255760000002', id_number: 'OL-2' })), 'dddddddd-0000-4000-8000-000000000002']
+    )).rejects.toThrow(/forbidden/i)
+  })
+
+  it('returns server-side aggregates from the reception dashboard', async () => {
+    await actAs(database, ids.receptionist)
+    const dash = await database.query<{ get_reception_dashboard: unknown }>(`select public.get_reception_dashboard()`)
+    const json = dash.rows[0].get_reception_dashboard as Record<string, number | string | null>
+    expect(typeof json.rooms).toBe('number')
+    expect(typeof json.current_guests).toBe('number')
+    expect(typeof json.outstanding_balances).toBe('number')
+    expect(json.rooms as number).toBeGreaterThan(0)
+  })
+})

@@ -1,0 +1,950 @@
+import { useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { BedDouble, Trash2, UserPlus, ReceiptText, WalletCards, DollarSign, ClipboardCheck, Printer } from 'lucide-react'
+import { Drawer } from '../../components/Drawer'
+import { TextField, SelectField, SubmitButton } from '../../components/FormField'
+import { Kpi } from '../../components/Kpi'
+import { StatusPill } from '../../components/StatusPill'
+import { EmptyState } from '../../components/EmptyState'
+import { SkeletonCard, SkeletonTable } from '../../components/Skeleton'
+import { formatTZS } from '../../lib/money'
+import { getSupabaseError, supabase } from '../../lib/supabase'
+import { countryCodeOptions } from '../../lib/countries'
+import type { Database } from '../../types/database'
+
+type Room = Database['public']['Tables']['rooms']['Row']
+
+const PAYMENT_METHODS = ['Cash', 'M-Pesa', 'Mixx by Yas', 'Airtel Money', 'HaloPesa', 'Bank transfer', 'Card'] as const
+const ID_TYPES = ['NIDA', 'Voter ID', 'Passport', 'Driving License'] as const
+
+/** Normalise a Tanzanian local number to E.164; leave international numbers as-is. */
+function normalizePhone(raw: string): string {
+  const compact = raw.replace(/[\s()-]/g, '')
+  if (/^0[67]\d{8}$/.test(compact)) return '+255' + compact.slice(1)
+  if (/^255[67]\d{8}$/.test(compact)) return '+' + compact
+  return compact
+}
+
+function CountryCodeSelect({ name, label, required }: { name: string; label: string; required?: boolean }) {
+  return (
+    <div className="field">
+      <label>{label}</label>
+      <select name={name} defaultValue="" required={required}>
+        <option value="" disabled>Select country</option>
+        {countryCodeOptions.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
+      </select>
+    </div>
+  )
+}
+
+type GuestCard = {
+  full_name: string; phone: string; id_type: string; id_number: string
+  citizenship_iso: string; residence_iso: string
+  region: string; district: string; council: string; ward: string
+  email: string; guardian_contact: string; relationship: string
+}
+
+function emptyGuest(isPrimary: boolean): GuestCard {
+  return {
+    full_name: '', phone: '', id_type: 'NIDA', id_number: '',
+    citizenship_iso: '', residence_iso: '',
+    region: '', district: '', council: '', ward: '',
+    email: '', guardian_contact: '', relationship: isPrimary ? '' : ''
+  }
+}
+
+/* ----------------------------- Dashboard ----------------------------- */
+
+type DashboardData = {
+  rooms: number; available: number; occupied: number; cleaning: number
+  maintenance: number; reserved: number; active_stays: number; current_guests: number
+  arrivals_today: number; departures_today: number; booked_revenue_today: number
+  payments_collected_today: number; outstanding_balances: number
+  shift: { id: string; opening_cash: number; opened_at: string; closed_at: string | null } | null
+}
+
+export function ReceptionDashboard({ lodgeId }: { lodgeId: string }) {
+  const navigate = useNavigate()
+  const query = useQuery({
+    queryKey: ['reception-dashboard', lodgeId],
+    enabled: Boolean(supabase && lodgeId),
+    queryFn: async () => {
+      if (!supabase) throw new Error('Supabase is not configured.')
+      const { data, error } = await supabase.rpc('get_reception_dashboard', {})
+      if (error) throw error
+      return data as DashboardData
+    }
+  })
+  if (query.error) return <p className="form-error" role="alert">{getSupabaseError(query.error)}</p>
+  if (query.isPending || !query.data) return <SkeletonCard lines={6} />
+  const d = query.data
+  const actions: { label: string; to: string; icon: typeof BedDouble }[] = [
+    { label: 'Check in', to: '/reception/rooms', icon: BedDouble },
+    { label: 'Guest register', to: '/reception/ledger', icon: ClipboardCheck },
+    { label: 'Reservations', to: '/reception/reservations', icon: ClipboardCheck },
+    { label: 'Collect payment', to: '/reception/payments', icon: WalletCards },
+    { label: 'Receipts', to: '/reception/receipts', icon: ReceiptText },
+    { label: 'Open / close shift', to: '/reception/shift', icon: DollarSign }
+  ]
+  return (
+    <>
+      <div className="kpi-grid">
+        <Kpi label="Total rooms" value={String(d.rooms)} />
+        <Kpi label="Available" value={String(d.available)} tone="positive" />
+        <Kpi label="Occupied" value={String(d.occupied)} />
+        <Kpi label="Reserved" value={String(d.reserved)} />
+        <Kpi label="Needs cleaning" value={String(d.cleaning)} tone="warning" />
+        <Kpi label="Maintenance" value={String(d.maintenance)} tone="negative" />
+        <Kpi label="Active stays" value={String(d.active_stays)} />
+        <Kpi label="Guests in house" value={String(d.current_guests)} />
+        <Kpi label="Arrivals today" value={String(d.arrivals_today)} />
+        <Kpi label="Departures today" value={String(d.departures_today)} />
+        <Kpi label="Booked revenue today" value={formatTZS(d.booked_revenue_today * 100)} />
+        <Kpi label="Collected today" value={formatTZS(d.payments_collected_today * 100)} tone="positive" />
+        <Kpi label="Outstanding balances" value={formatTZS(d.outstanding_balances * 100)} tone="warning" />
+        <Kpi label="Shift" value={d.shift ? (d.shift.closed_at ? 'Closed' : 'Open') : 'Not opened'} tone={d.shift && !d.shift.closed_at ? 'positive' : 'neutral'} />
+      </div>
+      <article className="panel">
+        <div className="panel-head"><h2>Quick actions</h2><span className="access-note">Every action runs against the live backend</span></div>
+        <div className="quick-actions">
+          {actions.map((a) => (
+            <button key={a.to} className="quick-action" type="button" onClick={() => navigate(a.to)}>
+              <a.icon size={18} /><span>{a.label}</span>
+            </button>
+          ))}
+        </div>
+        <p className="field-hint">Booked revenue reflects agreed room charges (room rate × nights plus any additional-guest charge). Collected payments are tracked separately and never inferred from room status.</p>
+      </article>
+    </>
+  )
+}
+
+/* ----------------------------- Rooms board ----------------------------- */
+
+export function ReceptionRoomsPage({ lodgeId }: { lodgeId: string }) {
+  const queryClient = useQueryClient()
+  const [checkInRoom, setCheckInRoom] = useState<Room | null>(null)
+  const [guestsRoom, setGuestsRoom] = useState<{ room: Room; stayId: string } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const roomsQuery = useQuery({
+    queryKey: ['reception-rooms', lodgeId],
+    enabled: Boolean(supabase && lodgeId),
+    queryFn: async () => {
+      if (!supabase) throw new Error('Supabase is not configured.')
+      const { data, error: e } = await supabase.from('rooms')
+        .select('id,lodge_id,number,room_type,rate,status,max_occupancy,additional_guest_charge')
+        .eq('lodge_id', lodgeId).order('number')
+      if (e) throw e
+      return data as Room[]
+    }
+  })
+  const staysQuery = useQuery({
+    queryKey: ['reception-stays', lodgeId],
+    enabled: Boolean(supabase && lodgeId),
+    queryFn: async () => {
+      if (!supabase) throw new Error('Supabase is not configured.')
+      const { data, error: e } = await supabase.from('stays')
+        .select('id,lodge_id,room_id,guest_id,check_in,expected_out,check_out,rate,nights')
+        .eq('lodge_id', lodgeId).order('check_in', { ascending: false })
+      if (e) throw e
+      return data
+    }
+  })
+  const activeStayIds = useMemo(
+    () => (staysQuery.data ?? []).filter((s) => !s.check_out).map((s) => s.id),
+    [staysQuery.data]
+  )
+  const guestCounts = useQuery({
+    queryKey: ['reception-stay-guest-counts', activeStayIds],
+    enabled: Boolean(supabase && activeStayIds.length > 0),
+    queryFn: async () => {
+      if (!supabase) throw new Error('Supabase is not configured.')
+      const { data, error: e } = await supabase.from('stay_guests')
+        .select('stay_id,guest_id,is_primary')
+        .in('stay_id', activeStayIds)
+        .is('checked_out_at', null)
+      if (e) throw e
+      const map = new Map<string, { count: number; primaryGuestId: string | null }>()
+      for (const row of data ?? []) {
+        const entry = map.get(row.stay_id) ?? { count: 0, primaryGuestId: null }
+        entry.count += 1
+        if (row.is_primary) entry.primaryGuestId = row.guest_id
+        map.set(row.stay_id, entry)
+      }
+      return map
+    }
+  })
+  const primaryGuestIds = [...(guestCounts.data?.values() ?? [])].map((v) => v.primaryGuestId).filter(Boolean) as string[]
+  const guestsQuery = useQuery({
+    queryKey: ['reception-primary-guests', primaryGuestIds],
+    enabled: Boolean(supabase && primaryGuestIds.length > 0),
+    queryFn: async () => {
+      if (!supabase) throw new Error('Supabase is not configured.')
+      const { data, error: e } = await supabase.from('guests').select('id,full_name').in('id', primaryGuestIds)
+      if (e) throw e
+      return new Map((data ?? []).map((g) => [g.id, g.full_name]))
+    }
+  })
+
+  const invalidate = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['reception-rooms', lodgeId] }),
+      queryClient.invalidateQueries({ queryKey: ['reception-stays', lodgeId] }),
+      queryClient.invalidateQueries({ queryKey: ['reception-stay-guest-counts'] }),
+      queryClient.invalidateQueries({ queryKey: ['reception-dashboard', lodgeId] }),
+      queryClient.invalidateQueries({ queryKey: ['reception-payment-collection', lodgeId] })
+    ])
+  }
+
+  const act = async (room: Room, stayId?: string) => {
+    if (!supabase) return
+    setError(null)
+    try {
+      if (stayId) {
+        await supabase.rpc('check_out', { p_stay: stayId })
+      } else if (room.status === 'Needs Cleaning') {
+        await supabase.rpc('mark_clean', { p_room: room.id })
+      } else if (room.status === 'Available') {
+        setCheckInRoom(room)
+        return
+      } else {
+        setError(`No action available for a ${room.status} room.`)
+        return
+      }
+      await invalidate()
+    } catch (e) {
+      setError(getSupabaseError(e))
+    }
+  }
+
+  const loadError = roomsQuery.error ?? staysQuery.error
+  return (
+    <>
+      <div className="section-heading"><div><p className="eyebrow">Authorized lodge</p><h2>Room board</h2></div></div>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {loadError && <p className="form-error" role="alert">{getSupabaseError(loadError)}</p>}
+      {roomsQuery.isPending || staysQuery.isPending ? <SkeletonCard lines={4} /> : (
+        <div className="room-grid">
+          {(roomsQuery.data ?? []).map((room) => {
+            const stay = (staysQuery.data ?? []).find((s) => s.room_id === room.id && !s.check_out)
+            const counts = stay ? guestCounts.data?.get(stay.id) : undefined
+            const primaryName = counts?.primaryGuestId ? guestsQuery.data?.get(counts.primaryGuestId) : undefined
+            return (
+              <article className="room-card" key={room.id}>
+                <div className="room-card-head"><span>{room.number}</span><StatusPill value={room.status} /></div>
+                <p>{room.room_type}</p>
+                <strong>{formatTZS(Number(room.rate) * 100)}</strong><small>per night · max {room.max_occupancy}</small>
+                {stay && <>
+                  <small>Guests: {counts?.count ?? 1} / {room.max_occupancy}{primaryName ? ` · ${primaryName}` : ''}</small>
+                  <small>In {new Date(stay.check_in).toLocaleDateString()} → {new Date(stay.expected_out).toLocaleDateString()}</small>
+                </>}
+                <div className="room-actions">
+                  {stay ? (
+                    <>
+                      <button type="button" className="secondary" onClick={() => setGuestsRoom({ room, stayId: stay.id })}>Guests</button>
+                      <button type="button" disabled={guestCounts.isPending} onClick={() => void act(room, stay.id)}>Check out</button>
+                    </>
+                  ) : room.status === 'Needs Cleaning' ? (
+                    <button type="button" onClick={() => void act(room)}>Mark clean</button>
+                  ) : room.status === 'Available' ? (
+                    <button type="button" onClick={() => void act(room)}>Check in</button>
+                  ) : (
+                    <button type="button" disabled>Unavailable</button>
+                  )}
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      )}
+      {checkInRoom && (
+        <MultiGuestCheckInDrawer
+          room={checkInRoom}
+          onClose={() => setCheckInRoom(null)}
+          onComplete={async () => { setCheckInRoom(null); await invalidate() }}
+        />
+      )}
+      {guestsRoom && (
+        <StayGuestsDrawer
+          room={guestsRoom.room}
+          stayId={guestsRoom.stayId}
+          onClose={() => setGuestsRoom(null)}
+          onComplete={async () => { setGuestsRoom(null); await invalidate() }}
+        />
+      )}
+    </>
+  )
+}
+
+/* ----------------------- Multi-guest check-in ----------------------- */
+
+export function MultiGuestCheckInDrawer({ room, onClose, onComplete }: {
+  room: Room; onClose: () => void; onComplete: () => Promise<void>
+}) {
+  const checkInRequestId = useRef(crypto.randomUUID())
+  const paymentRequestId = useRef(crypto.randomUUID())
+  const [nights, setNights] = useState(1)
+  const [guests, setGuests] = useState<GuestCard[]>([emptyGuest(true)])
+  const [amount, setAmount] = useState(0)
+  const [method, setMethod] = useState<string>('Cash')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const capacity = room.max_occupancy
+  const remaining = capacity - guests.length
+  const booked = Number(room.rate) * nights + Number(room.additional_guest_charge) * Math.max(guests.length - 1, 0) * nights
+
+  const update = (idx: number, patch: Partial<GuestCard>) =>
+    setGuests((prev) => prev.map((g, i) => (i === idx ? { ...g, ...patch } : g)))
+  const addGuest = () => {
+    if (guests.length >= capacity) { setError(`Room capacity is ${capacity}.`); return }
+    setError(null)
+    setGuests((prev) => [...prev, emptyGuest(false)])
+  }
+  const removeGuest = (idx: number) => {
+    if (idx === 0) return
+    setGuests((prev) => prev.filter((_, i) => i !== idx))
+  }
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!supabase) { setError('Supabase is not configured.'); return }
+    setError(null)
+    if (guests.length < 1 || guests.length > capacity) {
+      setError(`Guest count must be between 1 and ${capacity}.`)
+      return
+    }
+    if (!Number.isInteger(nights) || nights < 1 || nights > 365) {
+      setError('Nights must be between 1 and 365.')
+      return
+    }
+    // Normalise phones and validate required fields.
+    const payload: GuestCard[] = guests.map((g) => ({
+      ...g,
+      full_name: g.full_name.trim(),
+      id_number: g.id_number.trim(),
+      phone: normalizePhone(g.phone),
+      guardian_contact: g.guardian_contact.trim() ? normalizePhone(g.guardian_contact) : '',
+      email: g.email.trim(),
+      relationship: g.relationship.trim()
+    }))
+    for (let i = 0; i < payload.length; i++) {
+      const g = payload[i]
+      if (!g.full_name || !g.id_number) {
+        setError(`Guest ${i + 1} is missing a full name or ID number.`)
+        return
+      }
+      const contact = g.phone || g.guardian_contact
+      if (!contact || !/^\+[1-9][0-9]{6,14}$/.test(contact)) {
+        setError(`Guest ${i + 1} needs a valid mobile number with country code, or a guardian contact.`)
+        return
+      }
+      if (!g.citizenship_iso || !g.residence_iso) {
+        setError(`Guest ${i + 1} needs citizenship and country of residence.`)
+        return
+      }
+    }
+    if (!Number.isSafeInteger(amount) || amount < 0) { setError('Enter a valid whole-TZS amount.'); return }
+    if (amount > 0 && !method) { setError('Choose a payment method.'); return }
+
+    setBusy(true)
+    try {
+      const { data, error: rpcError } = await supabase.rpc('check_in_multi_guest', {
+        p_room: room.id,
+        p_nights: nights,
+        p_guests: payload as unknown as Database['public']['Functions']['check_in_multi_guest']['Args']['p_guests'],
+        p_amount: amount,
+        p_method: amount > 0 ? method : null,
+        p_checkin_request: checkInRequestId.current,
+        p_payment_request: amount > 0 ? paymentRequestId.current : null
+      })
+      if (rpcError) throw rpcError
+      if (!data?.[0]?.stay_id) throw new Error('Check-in did not return a stay.')
+      if (amount > 0 && !data[0].payment_id) throw new Error('Check-in did not return a payment.')
+      checkInRequestId.current = crypto.randomUUID()
+      paymentRequestId.current = crypto.randomUUID()
+      await onComplete()
+    } catch (e) {
+      setError(getSupabaseError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Drawer
+      eyebrow={`Room ${room.number} · ${room.room_type} · ${formatTZS(Number(room.rate) * 100)}/night`}
+      title="Multi-guest check-in"
+      onClose={onClose}
+      footer={<>
+        <button type="button" className="secondary" onClick={onClose}>Cancel</button>
+        <SubmitButton busy={busy} form="multicheckin-form" className="primary" idle="Confirm check-in" pending="Saving…" />
+      </>}
+    >
+      <form id="multicheckin-form" onSubmit={(e) => void submit(e)}>
+        <div className="form-grid">
+          <TextField type="number" min={1} max={365} label="Number of nights" value={nights}
+            onChange={(e) => setNights(Number(e.target.value))} />
+          <SelectField name="method" label="Payment method" options={[...PAYMENT_METHODS]} value={method}
+            onChange={(e) => setMethod(e.target.value)} />
+          <TextField type="number" min={0} step={1} label="Amount paid now (TZS)" value={amount}
+            onChange={(e) => setAmount(Number(e.target.value))} />
+        </div>
+
+        {guests.map((g, idx) => (
+          <fieldset className="guest-card" key={idx}>
+            <legend>{idx === 0 ? 'Primary guest' : `Accompanying guest ${idx}`}</legend>
+            {idx > 0 && <button type="button" className="icon-button ghost" aria-label="Remove guest" onClick={() => removeGuest(idx)}><Trash2 size={16} /></button>}
+            <div className="form-grid">
+              <TextField label="Full name" required value={g.full_name} onChange={(e) => update(idx, { full_name: e.target.value })} />
+              <TextField type="tel" label="Mobile number" required placeholder="+255 700 000 000" value={g.phone} onChange={(e) => update(idx, { phone: e.target.value })} />
+              <SelectField label="ID type" options={[...ID_TYPES]} value={g.id_type} onChange={(e) => update(idx, { id_type: e.target.value })} />
+              <TextField label="ID number" required value={g.id_number} onChange={(e) => update(idx, { id_number: e.target.value })} />
+              <div className="field">
+                <label>Citizenship</label>
+                <select value={g.citizenship_iso} required onChange={(e) => update(idx, { citizenship_iso: e.target.value })}>
+                  <option value="" disabled>Select country</option>
+                  {countryCodeOptions.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label>Country of residence</label>
+                <select value={g.residence_iso} required onChange={(e) => update(idx, { residence_iso: e.target.value, region: '', district: '', council: '', ward: '' })}>
+                  <option value="" disabled>Select country</option>
+                  {countryCodeOptions.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
+                </select>
+              </div>
+              {g.residence_iso === 'TZ' && <>
+                <TextField label="Region" required value={g.region} onChange={(e) => update(idx, { region: e.target.value })} />
+                <TextField label="District" required value={g.district} onChange={(e) => update(idx, { district: e.target.value })} />
+                <TextField label="Council" required value={g.council} onChange={(e) => update(idx, { council: e.target.value })} />
+                <TextField label="Ward" value={g.ward} onChange={(e) => update(idx, { ward: e.target.value })} />
+              </>}
+              <TextField type="email" label="Email (optional)" value={g.email} onChange={(e) => update(idx, { email: e.target.value })} />
+              {idx === 0
+                ? <TextField label="Purpose of visit (optional)" value={g.relationship} onChange={(e) => update(idx, { relationship: e.target.value })} placeholder="" />
+                : <TextField label="Relationship to primary" value={g.relationship} onChange={(e) => update(idx, { relationship: e.target.value })} placeholder="e.g. Spouse, Child" />}
+              <TextField type="tel" label="Guardian contact (if no phone)" value={g.guardian_contact} onChange={(e) => update(idx, { guardian_contact: e.target.value })} placeholder="+255 …" />
+            </div>
+          </fieldset>
+        ))}
+
+        <button type="button" className="secondary add-guest" onClick={addGuest} disabled={remaining <= 0}>
+          <UserPlus size={16} /><span>Add guest</span>
+        </button>
+        <div className="drawer-total">
+          <span>Guests: {guests.length} / {capacity} · Booked value</span>
+          <strong>{formatTZS(booked * 100)}</strong>
+        </div>
+        {error && <p className="form-error" role="alert">{error}</p>}
+      </form>
+    </Drawer>
+  )
+}
+
+/* ----------------------- Stay guests manager ----------------------- */
+
+type StayGuest = {
+  stay_guest_id: string; guest_id: string; full_name: string; phone: string | null
+  email: string | null; citizenship: string | null; id_type: string; id_number: string
+  is_primary: boolean; relationship: string | null; checked_in_at: string; checked_out_at: string | null
+}
+
+export function StayGuestsDrawer({ room, stayId, onClose, onComplete }: {
+  room: Room; stayId: string; onClose: () => void; onComplete: () => Promise<void>
+}) {
+  const queryClient = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const addRequestId = useRef(crypto.randomUUID())
+
+  const guestsQuery = useQuery({
+    queryKey: ['stay-guests', stayId],
+    enabled: Boolean(supabase && stayId),
+    queryFn: async () => {
+      if (!supabase) throw new Error('Supabase is not configured.')
+      const { data, error: e } = await supabase.rpc('get_stay_guests', { p_stay: stayId })
+      if (e) throw e
+      return (data ?? []) as StayGuest[]
+    }
+  })
+
+  const refresh = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['stay-guests', stayId] }),
+    queryClient.invalidateQueries({ queryKey: ['reception-stay-guest-counts'] })
+  ])
+
+  const addGuest = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!supabase) { setError('Supabase is not configured.'); return }
+    setError(null)
+    const form = new FormData(event.currentTarget)
+    const guest: GuestCard = {
+      full_name: String(form.get('full_name') ?? '').trim(),
+      phone: normalizePhone(String(form.get('phone') ?? '')),
+      id_type: String(form.get('id_type') ?? 'NIDA'),
+      id_number: String(form.get('id_number') ?? '').trim(),
+      citizenship_iso: String(form.get('citizenship_iso') ?? ''),
+      residence_iso: String(form.get('residence_iso') ?? ''),
+      region: String(form.get('region') ?? ''),
+      district: String(form.get('district') ?? ''),
+      council: String(form.get('council') ?? ''),
+      ward: String(form.get('ward') ?? ''),
+      email: String(form.get('email') ?? '').trim(),
+      guardian_contact: String(form.get('guardian_contact') ?? '').trim(),
+      relationship: String(form.get('relationship') ?? '').trim()
+    }
+    const contact = guest.phone || guest.guardian_contact
+    if (!guest.full_name || !guest.id_number) { setError('Full name and ID number are required.'); return }
+    if (!contact || !/^\+[1-9][0-9]{6,14}$/.test(contact)) { setError('A valid mobile number or guardian contact is required.'); return }
+    if (!guest.citizenship_iso || !guest.residence_iso) { setError('Citizenship and country of residence are required.'); return }
+    setBusy(true)
+    try {
+      const { error: e } = await supabase.rpc('add_guest_to_stay', {
+        p_stay: stayId,
+        p_guest: guest as unknown as Database['public']['Functions']['add_guest_to_stay']['Args']['p_guest'],
+        p_request: addRequestId.current
+      })
+      if (e) throw e
+      addRequestId.current = crypto.randomUUID()
+      event.currentTarget.reset()
+      await refresh()
+    } catch (e2) {
+      setError(getSupabaseError(e2))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const checkoutOne = async (stayGuestId: string) => {
+    if (!supabase) return
+    setError(null)
+    setBusy(true)
+    try {
+      const { error: e } = await supabase.rpc('checkout_guest', { p_stay_guest: stayGuestId })
+      if (e) throw e
+      await refresh()
+    } catch (e2) {
+      setError(getSupabaseError(e2))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const makePrimary = async (guestId: string) => {
+    if (!supabase) return
+    setError(null)
+    setBusy(true)
+    try {
+      const { error: e } = await supabase.rpc('reassign_primary_guest', { p_stay: stayId, p_new_guest_id: guestId })
+      if (e) throw e
+      await refresh()
+    } catch (e2) {
+      setError(getSupabaseError(e2))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Drawer eyebrow={`Room ${room.number}`} title="Stay guests" onClose={onClose}
+      footer={<button type="button" className="secondary" onClick={() => void onComplete()}>Done</button>}>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {guestsQuery.error && <p className="form-error" role="alert">{getSupabaseError(guestsQuery.error)}</p>}
+      {guestsQuery.isPending ? <SkeletonCard lines={3} /> : (guestsQuery.data ?? []).length === 0 ? (
+        <EmptyState title="No guests" description="No guest assignments were found for this stay." />
+      ) : (
+        <ul className="stay-guest-list">
+          {(guestsQuery.data ?? []).map((g) => (
+            <li key={g.stay_guest_id} className={g.checked_out_at ? 'is-closed' : ''}>
+              <div><b>{g.full_name}</b>{g.is_primary && <span className="status-pill" data-tone="positive">Primary</span>}{g.checked_out_at && <span className="status-pill" data-tone="neutral">Checked out</span>}
+                <small>{g.citizenship} · {g.id_type} {g.id_number}{g.relationship ? ` · ${g.relationship}` : ''}</small>
+                <small>{g.phone ?? 'No phone'}{g.email ? ` · ${g.email}` : ''}</small>
+                <small>In {new Date(g.checked_in_at).toLocaleString()}{g.checked_out_at ? ` → out ${new Date(g.checked_out_at).toLocaleString()}` : ''}</small>
+              </div>
+              {!g.checked_out_at && (
+                <div className="stay-guest-actions">
+                  {!g.is_primary && <button type="button" className="secondary" disabled={busy} onClick={() => void makePrimary(g.guest_id)}>Make primary</button>}
+                  <button type="button" disabled={busy} onClick={() => void checkoutOne(g.stay_guest_id)}>Check out</button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <fieldset className="guest-card"><legend>Add accompanying guest</legend>
+        <form className="form-grid" onSubmit={(e) => void addGuest(e)}>
+          <TextField name="full_name" label="Full name" required />
+          <TextField name="phone" type="tel" label="Mobile number" required placeholder="+255 …" />
+          <SelectField name="id_type" label="ID type" options={[...ID_TYPES]} />
+          <TextField name="id_number" label="ID number" required />
+          <CountryCodeSelect name="citizenship_iso" label="Citizenship" required />
+          <CountryCodeSelect name="residence_iso" label="Country of residence" required />
+          <TextField name="email" type="email" label="Email (optional)" />
+          <TextField name="relationship" label="Relationship to primary" placeholder="e.g. Spouse" />
+          <TextField name="guardian_contact" type="tel" label="Guardian contact (optional)" placeholder="+255 …" />
+          <SubmitButton busy={busy} className="primary" idle="Add guest" pending="Adding…" />
+        </form>
+      </fieldset>
+    </Drawer>
+  )
+}
+
+/* --------------------------- Guest register --------------------------- */
+
+type GuestRow = {
+  id: string; full_name: string; phone: string | null; citizenship: string | null
+  residence_country: string | null; id_type: string; id_number: string
+  stay_id: string | null; room_number: string | null; is_primary: boolean
+  is_active: boolean; created_at: string
+}
+
+export function GuestRegisterPage({ lodgeId }: { lodgeId: string }) {
+  const [query, setQuery] = useState('')
+  const [activeOnly, setActiveOnly] = useState<string>('')
+  const [page, setPage] = useState(0)
+  const pageSize = 25
+  const filters = useMemo(() => ({ active: activeOnly || null }), [activeOnly])
+  const guestsQuery = useQuery({
+    queryKey: ['guest-register', lodgeId, query, activeOnly, page],
+    enabled: Boolean(supabase && lodgeId),
+    queryFn: async () => {
+      if (!supabase) throw new Error('Supabase is not configured.')
+      const { data, error: e } = await supabase.rpc('search_guests', {
+        p_query: query.trim() || null,
+        p_filters: filters as unknown as Database['public']['Functions']['search_guests']['Args']['p_filters'],
+        p_limit: pageSize,
+        p_offset: page * pageSize
+      })
+      if (e) throw e
+      return (data ?? []) as GuestRow[]
+    }
+  })
+  return (
+    <>
+      <div className="section-heading"><div><p className="eyebrow">Authorized lodge</p><h2>Guest register</h2></div></div>
+      <article className="panel">
+        <div className="form-grid">
+          <TextField label="Search name, mobile or ID" value={query} onChange={(e) => { setQuery(e.target.value); setPage(0) }} placeholder="e.g. Amina or +255…" />
+          <div className="field">
+            <label>Status</label>
+            <select value={activeOnly} onChange={(e) => { setActiveOnly(e.target.value); setPage(0) }}>
+              <option value="">All</option>
+              <option value="true">Active stays only</option>
+              <option value="false">Historical only</option>
+            </select>
+          </div>
+        </div>
+        {guestsQuery.error && <p className="form-error" role="alert">{getSupabaseError(guestsQuery.error)}</p>}
+        {guestsQuery.isPending ? <SkeletonTable columns={7} /> : (guestsQuery.data ?? []).length === 0 ? (
+          <EmptyState title="No guests found" description="Adjust the search or status filter." />
+        ) : (
+          <div className="table-wrap"><table>
+            <thead><tr><th>Name</th><th>Mobile</th><th>Citizenship</th><th>Room</th><th>Role</th><th>Status</th><th>Arrival</th></tr></thead>
+            <tbody>
+              {(guestsQuery.data ?? []).map((g) => (
+                <tr key={g.id + g.created_at}>
+                  <td><b>{g.full_name}</b><small>{g.id_type} {g.id_number}</small></td>
+                  <td>{g.phone ?? '—'}</td>
+                  <td>{g.citizenship ?? '—'}</td>
+                  <td>{g.room_number ?? '—'}</td>
+                  <td>{g.is_primary ? 'Primary' : 'Accompanying'}</td>
+                  <td><StatusPill value={g.is_active ? 'Active' : 'Checked out'} /></td>
+                  <td>{new Date(g.created_at).toLocaleDateString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+        )}
+        <div className="pager">
+          <button type="button" className="secondary" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>Previous</button>
+          <span>Page {page + 1}</span>
+          <button type="button" className="secondary" disabled={(guestsQuery.data ?? []).length < pageSize} onClick={() => setPage((p) => p + 1)}>Next</button>
+        </div>
+      </article>
+    </>
+  )
+}
+
+/* ------------------------- Payment collection ------------------------- */
+
+type CollectionSummary = {
+  total_outstanding: number; total_collected: number; unpaid: number
+  partial: number; fully_paid: number; overpaid: number
+}
+type CollectionRow = {
+  stay_id: string; room_number: string | null; primary_guest: string | null
+  booked: number; paid: number; outstanding: number; status: string
+}
+
+export function PaymentCollectionPage({ lodgeId }: { lodgeId: string }) {
+  const queryClient = useQueryClient()
+  const [collect, setCollect] = useState<CollectionRow | null>(null)
+  const [history, setHistory] = useState<CollectionRow | null>(null)
+  const [page, setPage] = useState(0)
+  const pageSize = 25
+  const collectionQuery = useQuery({
+    queryKey: ['reception-payment-collection', lodgeId, page],
+    enabled: Boolean(supabase && lodgeId),
+    queryFn: async () => {
+      if (!supabase) throw new Error('Supabase is not configured.')
+      const { data, error: e } = await supabase.rpc('get_payment_collection', { p_limit: pageSize, p_offset: page * pageSize })
+      if (e) throw e
+      return data as { summary: CollectionSummary; rows: CollectionRow[] }
+    }
+  })
+  const summary = collectionQuery.data?.summary
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['reception-payment-collection', lodgeId] })
+  return (
+    <>
+      <div className="section-heading"><div><p className="eyebrow">Authorized lodge</p><h2>Payment collection</h2></div></div>
+      {collectionQuery.error && <p className="form-error" role="alert">{getSupabaseError(collectionQuery.error)}</p>}
+      {summary && (
+        <div className="kpi-grid">
+          <Kpi label="Total outstanding" value={formatTZS(summary.total_outstanding * 100)} tone="warning" />
+          <Kpi label="Total collected" value={formatTZS(summary.total_collected * 100)} tone="positive" />
+          <Kpi label="Unpaid stays" value={String(summary.unpaid)} />
+          <Kpi label="Partial" value={String(summary.partial)} />
+          <Kpi label="Fully paid" value={String(summary.fully_paid)} />
+          <Kpi label="Overpayment exceptions" value={String(summary.overpaid)} tone="negative" />
+        </div>
+      )}
+      <article className="panel">
+        <h3>Stays with outstanding balances</h3>
+        {collectionQuery.isPending ? <SkeletonTable columns={7} /> : (collectionQuery.data?.rows ?? []).length === 0 ? (
+          <EmptyState title="Nothing to collect" description="There are no active stays with an outstanding balance." />
+        ) : (
+          <div className="table-wrap"><table>
+            <thead><tr><th>Room</th><th>Primary guest</th><th>Stay</th><th>Booked</th><th>Paid</th><th>Outstanding</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              {(collectionQuery.data?.rows ?? []).map((r) => (
+                <tr key={r.stay_id}>
+                  <td>{r.room_number ?? '—'}</td>
+                  <td>{r.primary_guest ?? 'Restricted'}</td>
+                  <td><span title={r.stay_id}>{r.stay_id.slice(0, 8)}</span></td>
+                  <td>{formatTZS(r.booked * 100)}</td>
+                  <td>{formatTZS(r.paid * 100)}</td>
+                  <td>{formatTZS(r.outstanding * 100)}</td>
+                  <td><StatusPill value={r.status} /></td>
+                  <td className="row-actions">
+                    <button type="button" className="secondary" onClick={() => setHistory(r)}>History</button>
+                    <button type="button" disabled={r.status === 'FULLY_PAID'} onClick={() => setCollect(r)}>Collect</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+        )}
+        <div className="pager">
+          <button type="button" className="secondary" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>Previous</button>
+          <span>Page {page + 1}</span>
+          <button type="button" className="secondary" disabled={(collectionQuery.data?.rows ?? []).length < pageSize} onClick={() => setPage((p) => p + 1)}>Next</button>
+        </div>
+      </article>
+      {collect && <CollectPaymentDrawer row={collect} onClose={() => setCollect(null)} onDone={async () => { setCollect(null); await refresh() }} />}
+      {history && <PaymentHistoryDrawer row={history} lodgeId={lodgeId} onClose={() => setHistory(null)} />}
+    </>
+  )
+}
+
+function CollectPaymentDrawer({ row, onClose, onDone }: {
+  row: CollectionRow; onClose: () => void; onDone: () => Promise<void>
+}) {
+  const requestId = useRef(crypto.randomUUID())
+  const receiptRequestId = useRef(crypto.randomUUID())
+  const [amount, setAmount] = useState(row.outstanding)
+  const [method, setMethod] = useState<string>('Cash')
+  const [externalRef, setExternalRef] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [receiptCode, setReceiptCode] = useState<string | null>(null)
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!supabase) { setError('Supabase is not configured.'); return }
+    setError(null)
+    if (!Number.isSafeInteger(amount) || amount <= 0) { setError('Enter a positive whole-TZS amount.'); return }
+    if (amount > row.outstanding) { setError('Amount exceeds the outstanding balance (overpayment is not permitted).'); return }
+    setBusy(true)
+    try {
+      const { data: payId, error: payErr } = await supabase.rpc('record_payment', {
+        p_stay: row.stay_id, p_amount: amount, p_method: method, p_request: requestId.current
+      })
+      if (payErr) throw payErr
+      requestId.current = crypto.randomUUID()
+      const { data: recId, error: recErr } = await supabase.rpc('create_internal_receipt', {
+        p_payment: payId as string, p_request: receiptRequestId.current
+      })
+      if (recErr) throw recErr
+      receiptRequestId.current = crypto.randomUUID()
+      setReceiptCode(recId as string)
+      await onDone()
+    } catch (e) {
+      setError(getSupabaseError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Drawer eyebrow={`Stay ${row.stay_id.slice(0, 8)} · Outstanding ${formatTZS(row.outstanding * 100)}`}
+      title="Collect payment" onClose={onClose}
+      footer={receiptCode ? <button type="button" className="primary" onClick={onClose}>Done</button> : <>
+        <button type="button" className="secondary" onClick={onClose}>Cancel</button>
+        <SubmitButton busy={busy} form="collect-form" className="primary" idle="Confirm payment" pending="Saving…" />
+      </>}>
+      {receiptCode ? (
+        <div className="receipt-issued">
+          <ReceiptText size={28} />
+          <h3>Payment recorded</h3>
+          <p>Internal receipt {receiptCode.slice(0, 8)} was issued.</p>
+          <p className="field-hint">INTERNAL RECEIPT — NOT AN OFFICIAL TRA FISCAL RECEIPT</p>
+        </div>
+      ) : (
+        <form id="collect-form" className="form-grid" onSubmit={(e) => void submit(e)}>
+          <TextField label="Stay reference" value={row.stay_id} readOnly />
+          <TextField label="Outstanding (TZS)" value={row.outstanding} readOnly />
+          <TextField type="number" min={1} step={1} label="Amount (TZS)" value={amount} onChange={(e) => setAmount(Number(e.target.value))} />
+          <SelectField label="Payment method" options={[...PAYMENT_METHODS]} value={method} onChange={(e) => setMethod(e.target.value)} />
+          <TextField label="External transaction reference (optional)" value={externalRef} onChange={(e) => setExternalRef(e.target.value)} placeholder="M-Pesa confirmation code" />
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <p className="field-hint">A manual mobile-money entry is not provider verification; the transaction verification status is recorded as manual until a webhook confirms it.</p>
+        </form>
+      )}
+    </Drawer>
+  )
+}
+
+function PaymentHistoryDrawer({ row, lodgeId, onClose }: {
+  row: CollectionRow; lodgeId: string; onClose: () => void
+}) {
+  const historyQuery = useQuery({
+    queryKey: ['payment-history', row.stay_id],
+    enabled: Boolean(supabase),
+    queryFn: async () => {
+      if (!supabase) throw new Error('Supabase is not configured.')
+      const { data, error: e } = await supabase.rpc('get_payment_history', { p_stay: row.stay_id })
+      if (e) throw e
+      return (data ?? []) as { payment_id: string; amount: number; method: string; received_at: string; receipt_id: string | null }[]
+    }
+  })
+  return (
+    <Drawer eyebrow={`Room ${row.room_number ?? '—'}`} title="Payment history" onClose={onClose}
+      footer={<button type="button" className="secondary" onClick={onClose}>Close</button>}>
+      {historyQuery.error && <p className="form-error" role="alert">{getSupabaseError(historyQuery.error)}</p>}
+      {historyQuery.isPending ? <SkeletonTable columns={4} /> : (historyQuery.data ?? []).length === 0 ? (
+        <EmptyState title="No payments" description="No payments have been recorded for this stay." />
+      ) : (
+        <div className="table-wrap"><table>
+          <thead><tr><th>Amount</th><th>Method</th><th>Received</th><th>Receipt</th></tr></thead>
+          <tbody>
+            {(historyQuery.data ?? []).map((p) => (
+              <tr key={p.payment_id}>
+                <td>{formatTZS(p.amount * 100)}</td>
+                <td>{p.method}</td>
+                <td>{new Date(p.received_at).toLocaleString()}</td>
+                <td>{p.receipt_id ? 'Issued' : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
+      )}
+      <p className="field-hint">Booked value {formatTZS(row.booked * 100)} · Paid {formatTZS(row.paid * 100)} · Outstanding {formatTZS(row.outstanding * 100)}</p>
+      {lodgeId && null}
+    </Drawer>
+  )
+}
+
+/* ------------------------------ Receipts ------------------------------ */
+
+export function ReceiptsPage({ lodgeId }: { lodgeId: string }) {
+  const [selected, setSelected] = useState<string | null>(null)
+  const listQuery = useQuery({
+    queryKey: ['reception-receipts', lodgeId],
+    enabled: Boolean(supabase && lodgeId),
+    queryFn: async () => {
+      if (!supabase) throw new Error('Supabase is not configured.')
+      const { data, error: e } = await supabase.from('receipts')
+        .select('id,lodge_id,payment_id,receipt_code,created_by,created_at,classification,guest_name_snapshot,amount_snapshot,method_snapshot')
+        .eq('lodge_id', lodgeId).order('created_at', { ascending: false }).limit(50)
+      if (e) throw e
+      return data
+    }
+  })
+  return (
+    <>
+      <div className="section-heading"><div><p className="eyebrow">Authorized lodge</p><h2>Internal receipts</h2></div></div>
+      {listQuery.error && <p className="form-error" role="alert">{getSupabaseError(listQuery.error)}</p>}
+      {listQuery.isPending ? <SkeletonTable columns={6} /> : (listQuery.data ?? []).length === 0 ? (
+        <EmptyState title="No receipts yet" description="Receipts are issued automatically when a payment is collected." />
+      ) : (
+        <article className="panel"><div className="table-wrap"><table>
+          <thead><tr><th>Receipt</th><th>Guest</th><th>Amount</th><th>Method</th><th>Issued</th><th></th></tr></thead>
+          <tbody>
+            {(listQuery.data ?? []).map((r) => (
+              <tr key={r.id}>
+                <td><span title={r.id}>{r.receipt_code}</span></td>
+                <td>{r.guest_name_snapshot ?? '—'}</td>
+                <td>{r.amount_snapshot != null ? formatTZS(Number(r.amount_snapshot) * 100) : '—'}</td>
+                <td>{r.method_snapshot ?? '—'}</td>
+                <td>{new Date(r.created_at).toLocaleString()}</td>
+                <td><button type="button" className="secondary" onClick={() => setSelected(r.id)}>View</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div></article>
+      )}
+      {selected && <ReceiptDetailDrawer receiptId={selected} onClose={() => setSelected(null)} />}
+    </>
+  )
+}
+
+type ReceiptDetail = {
+  id: string; receipt_code: string; classification: string; status: string
+  created_at: string; guest_name: string | null; room_number: string | null
+  amount: number | null; method: string | null; rate: number | null; nights: number | null
+  check_in: string | null; expected_out: string | null
+  total_paid_at_issuance: number | null; outstanding_at_issuance: number | null
+  note: string
+}
+
+function ReceiptDetailDrawer({ receiptId, onClose }: { receiptId: string; onClose: () => void }) {
+  const detailQuery = useQuery({
+    queryKey: ['receipt-detail', receiptId],
+    enabled: Boolean(supabase && receiptId),
+    queryFn: async () => {
+      if (!supabase) throw new Error('Supabase is not configured.')
+      const { data, error: e } = await supabase.rpc('get_receipt_detail', { p_receipt: receiptId })
+      if (e) throw e
+      return data as ReceiptDetail
+    }
+  })
+  const d = detailQuery.data
+  return (
+    <Drawer eyebrow="Internal receipt" title={d?.receipt_code ?? 'Receipt'} onClose={onClose}
+      footer={<>
+        <button type="button" className="secondary" onClick={() => window.print()}><Printer size={16} /> Reprint</button>
+        <button type="button" className="primary" onClick={onClose}>Close</button>
+      </>}>
+      {detailQuery.error && <p className="form-error" role="alert">{getSupabaseError(detailQuery.error)}</p>}
+      {detailQuery.isPending || !d ? <SkeletonCard lines={6} /> : (
+        <dl className="receipt-detail">
+          <div><dt>Classification</dt><dd>{d.classification}</dd></div>
+          <div><dt>Guest</dt><dd>{d.guest_name ?? '—'}</dd></div>
+          <div><dt>Room</dt><dd>{d.room_number ?? '—'}</dd></div>
+          <div><dt>Amount paid</dt><dd>{d.amount != null ? formatTZS(d.amount * 100) : '—'}</dd></div>
+          <div><dt>Method</dt><dd>{d.method ?? '—'}</dd></div>
+          <div><dt>Rate × nights</dt><dd>{d.rate != null && d.nights != null ? `${formatTZS(d.rate * 100)} × ${d.nights}` : '—'}</dd></div>
+          <div><dt>Stay</dt><dd>{d.check_in && d.expected_out ? `${new Date(d.check_in).toLocaleDateString()} → ${new Date(d.expected_out).toLocaleDateString()}` : '—'}</dd></div>
+          <div><dt>Total paid at issuance</dt><dd>{d.total_paid_at_issuance != null ? formatTZS(d.total_paid_at_issuance * 100) : '—'}</dd></div>
+          <div><dt>Outstanding at issuance</dt><dd>{d.outstanding_at_issuance != null ? formatTZS(d.outstanding_at_issuance * 100) : '—'}</dd></div>
+          <div><dt>Issued</dt><dd>{new Date(d.created_at).toLocaleString()}</dd></div>
+        </dl>
+      )}
+      <p className="warning-text">{d?.note ?? 'INTERNAL RECEIPT — NOT AN OFFICIAL TRA FISCAL RECEIPT'}</p>
+    </Drawer>
+  )
+}
