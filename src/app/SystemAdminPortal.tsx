@@ -14,6 +14,8 @@ import { Drawer } from '../components/Drawer'
 import { Search } from 'lucide-react'
 import { LodgesPage } from './admin/LodgesPage'
 import { ApprovalsPage, type ApplicationRow, type DocumentRow } from './admin/ApprovalsPage'
+import { GovernmentPage, type InstitutionRow, type OfficerAssignmentRow } from './admin/GovernmentPage'
+import { TraPage, type TraOfficeRow, type TraAssignmentRow } from './admin/TraPage'
 import { SettingEditor } from '../components/SettingEditor'
 import { humanize, shortId, targetLabel, formatSettingValue, settingKind } from '../lib/format'
 import { SkeletonKpiRow, SkeletonTable } from '../components/Skeleton'
@@ -607,10 +609,8 @@ export function SystemAdminPortal() {
     }
   }
 
-  const setInstitutionStatus = async (institutionId: string, verified: boolean, active: boolean) => {
-    if (!supabase) return
-    const reason = window.prompt(`Audit reason for ${active ? 'enabling' : 'disabling'} this institution:`)?.trim()
-    if (!reason) return
+  const setInstitutionStatus = async (institutionId: string, verified: boolean, active: boolean, reason: string): Promise<boolean> => {
+    if (!supabase) return false
     setSettingBusy(true)
     setSettingError(null)
     try {
@@ -624,8 +624,10 @@ export function SystemAdminPortal() {
       await queryClient.invalidateQueries({ queryKey: ['admin-government-institutions'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-provisioning-options'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-audit-logs'] })
+      return true
     } catch (requestError) {
       setSettingError(getSupabaseError(requestError))
+      return false
     } finally {
       setSettingBusy(false)
     }
@@ -654,10 +656,8 @@ export function SystemAdminPortal() {
     }
   }
 
-  const setTraOfficeActive = async (officeId: string, active: boolean) => {
-    if (!supabase) return
-    const reason = window.prompt(`Audit reason for ${active ? 'enabling' : 'disabling'} this TRA office:`)?.trim()
-    if (!reason) return
+  const setTraOfficeActive = async (officeId: string, active: boolean, reason: string): Promise<boolean> => {
+    if (!supabase) return false
     setSettingBusy(true)
     setSettingError(null)
     try {
@@ -670,8 +670,10 @@ export function SystemAdminPortal() {
       await queryClient.invalidateQueries({ queryKey: ['admin-tra-offices'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-provisioning-options'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-audit-logs'] })
+      return true
     } catch (requestError) {
       setSettingError(getSupabaseError(requestError))
+      return false
     } finally {
       setSettingBusy(false)
     }
@@ -994,40 +996,30 @@ export function SystemAdminPortal() {
     />}
 
     {section === 'lodges' && <LodgesPage rows={lodgesQuery.data} pending={lodgesQuery.isPending} error={lodgesQuery.error ? getSupabaseError(lodgesQuery.error) : null} />}
-    {section === 'government' && <>
-      <Panel title="Government institutions">
-        <form onSubmit={(event) => void createInstitution(event)}><div className="form-grid">
-          <label>Institution name<input name="name" required minLength={2} maxLength={200} /></label>
-          <label>Institution type<select name="type" defaultValue="COUNCIL"><option>REGIONAL</option><option>DISTRICT</option><option>COUNCIL</option><option>WARD</option><option>OTHER</option></select></label>
-          <label>Audit reason<input name="reason" required minLength={3} maxLength={500} /></label>
-        </div><button className="primary" type="submit" disabled={settingBusy}>Register institution for verification</button></form>
-        <DataTable title="Institution verification status" error={institutionsQuery.error ? getSupabaseError(institutionsQuery.error) : null} pending={institutionsQuery.isPending} columns={['Institution', 'Type', 'Verified', 'Active', 'Action']} rows={(institutionsQuery.data ?? []).map((row) => [
-          row.name, row.institution_type, String(row.verified), String(row.active),
-          row.active
-            ? <button className="secondary" type="button" disabled={settingBusy} onClick={() => void setInstitutionStatus(row.id, row.verified, false)}>Disable</button>
-            : <button className="secondary" type="button" disabled={settingBusy} onClick={() => void setInstitutionStatus(row.id, true, true)}>Verify and enable</button>
-        ])} />
-      </Panel>
-      <DataTable title="Government officer assignments" error={governmentQuery.error ? getSupabaseError(governmentQuery.error) : null} pending={governmentQuery.isPending} columns={['User ID', 'Institution ID', 'Jurisdiction ID', 'Employee number', 'Job title', 'Verified', 'Active']} rows={(governmentQuery.data ?? []).map((row) => [row.user_id, row.institution_id, row.jurisdiction_id, row.employee_number, row.job_title, formatDate(row.verified_at), String(row.active)])} />
-    </>}
-    {section === 'tra' && <>
-      <Panel title="TRA offices">
-        <form onSubmit={(event) => void createTraOffice(event)}><div className="form-grid">
-          <label>Office name<input name="name" required minLength={2} maxLength={200} /></label>
-          <label>Region<select name="region" required defaultValue=""><option value="" disabled>Select region</option>
-            {(provisioningOptionsQuery.data?.jurisdictions ?? []).filter((row) => row.active && row.level === 'REGION')
-              .map((row) => <option key={row.id} value={row.name}>{row.name}</option>)}
-          </select></label>
-          <label>District (optional)<input name="district" maxLength={120} /></label>
-          <label>Audit reason<input name="reason" required minLength={3} maxLength={500} /></label>
-        </div><button className="primary" type="submit" disabled={settingBusy || provisioningOptionsQuery.isPending}>Create inactive office</button></form>
-        <DataTable title="TRA office directory" error={officesQuery.error ? getSupabaseError(officesQuery.error) : null} pending={officesQuery.isPending} columns={['Office', 'Region', 'District', 'Active', 'Action']} rows={(officesQuery.data ?? []).map((row) => [
-          row.name, row.region, row.district ?? '—', String(row.active),
-          <button className="secondary" type="button" disabled={settingBusy} onClick={() => void setTraOfficeActive(row.id, !row.active)}>{row.active ? 'Disable' : 'Enable'}</button>
-        ])} />
-      </Panel>
-      <DataTable title="TRA officer assignments" error={traQuery.error ? getSupabaseError(traQuery.error) : null} pending={traQuery.isPending} columns={['User ID', 'Tax office ID', 'Jurisdiction ID', 'Employee number', 'Job title', 'Verified', 'Active']} rows={(traQuery.data ?? []).map((row) => [row.user_id, row.office_id, row.jurisdiction_id ?? '—', row.employee_number, row.job_title, formatDate(row.verified_at), String(row.active)])} />
-    </>}
+    {section === 'government' && <GovernmentPage
+      institutions={institutionsQuery.data as InstitutionRow[] | undefined}
+      institutionsPending={institutionsQuery.isPending}
+      institutionsError={institutionsQuery.error ? getSupabaseError(institutionsQuery.error) : null}
+      assignments={governmentQuery.data as OfficerAssignmentRow[] | undefined}
+      assignmentsPending={governmentQuery.isPending}
+      assignmentsError={governmentQuery.error ? getSupabaseError(governmentQuery.error) : null}
+      busy={settingBusy}
+      onCreate={createInstitution}
+      onSetStatus={setInstitutionStatus}
+    />}
+    {section === 'tra' && <TraPage
+      offices={officesQuery.data as TraOfficeRow[] | undefined}
+      officesPending={officesQuery.isPending}
+      officesError={officesQuery.error ? getSupabaseError(officesQuery.error) : null}
+      assignments={traQuery.data as TraAssignmentRow[] | undefined}
+      assignmentsPending={traQuery.isPending}
+      assignmentsError={traQuery.error ? getSupabaseError(traQuery.error) : null}
+      regions={(provisioningOptionsQuery.data?.jurisdictions ?? []).filter((row) => row.active && row.level === 'REGION').map((row) => ({ id: row.id, name: row.name }))}
+      regionsPending={provisioningOptionsQuery.isPending}
+      busy={settingBusy}
+      onCreate={createTraOffice}
+      onSetActive={setTraOfficeActive}
+    />}
     {section === 'permissions' && <><DataTable title="Role permission matrix" error={permissionsQuery.error ? getSupabaseError(permissionsQuery.error) : null} pending={permissionsQuery.isPending} columns={['Permission', 'Description', 'Assigned role']} rows={(permissionsQuery.data?.permissions ?? []).flatMap((permission) => {
       const roles = (permissionsQuery.data?.roles ?? []).filter((assignment) => assignment.permission_key === permission.permission_key)
       return roles.length ? roles.map((assignment) => [permission.permission_key, permission.description, assignment.role]) : [[permission.permission_key, permission.description, '—']]
