@@ -81,3 +81,21 @@ export function ShellSkeleton() {
     </div>
   )
 }
+
+export function SkeletonRoomGrid({ count = 6 }: { count?: number }) {
+  return (
+    <div className="room-grid" role="status" aria-label="Loading rooms">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="room-card" aria-hidden="true">
+          <div className="room-card-head">
+            <Skeleton width={40} height={20} />
+            <Skeleton width={64} height={18} radius={999} />
+          </div>
+          <div style={{ marginTop: 14 }}><Skeleton width="45%" height={10} /></div>
+          <div style={{ marginTop: 6 }}><Skeleton width="70%" height={14} /></div>
+          <div style={{ marginTop: 12 }}><Skeleton height={32} radius={8} /></div>
+        </div>
+      ))}
+    </div>
+  )
+}

@@ -9,7 +9,8 @@ import type { Database } from '../types/database'
 import { formatTZS } from '../lib/money'
 import { fetchAuthProfile, getSupabaseError, isSupabaseConfigured, supabase } from '../lib/supabase'
 import { SystemAdminPortal } from './SystemAdminPortal'
-import { ShellSkeleton } from '../components/Skeleton'
+import { ShellSkeleton, SkeletonCard, SkeletonRoomGrid, SkeletonTable } from '../components/Skeleton'
+import { Kpi } from '../components/Kpi'
 import { AuthLayout } from '../components/AuthLayout'
 import { PasswordField, SubmitButton, TextField } from '../components/FormField'
 import { OwnerOnboardingPage, OwnerRegistrationRequestPage, OwnerStaffPage, SetPasswordPage } from './OwnerRegistration'
@@ -323,9 +324,6 @@ function AuthSync() {
   return null
 }
 
-function Kpi({ label, value, accent }: { label: string; value: string; accent?: string }) {
-  return <article className="kpi"><p>{label}</p><strong>{value}</strong>{accent && <small>{accent}</small>}</article>
-}
 
 function PortalPage() {
   const role = useAppStore((s) => s.role)
@@ -456,7 +454,7 @@ function PortalPage() {
     return <><div className="section-heading"><div><p className="eyebrow">Authorized lodge</p><h2>Room board</h2></div></div>
       {loadError && <p className="form-error" role="alert">{getSupabaseError(loadError)}</p>}
       {operationError && <p className="form-error" role="alert">{operationError}</p>}
-      {dbRoomsQuery.isPending ? <p>Loading rooms…</p> : <div className="room-grid">{remoteRooms.map((room) => {
+      {dbRoomsQuery.isPending ? <SkeletonRoomGrid /> : <div className="room-grid">{remoteRooms.map((room) => {
         const stay = remoteStays.find((item) => item.room_id === room.id && !item.check_out)
         return <article className="room-card" key={room.id}><div className="room-card-head"><span>{room.number}</span><span className={`status ${room.status.toLowerCase().replaceAll(' ', '-')}`}>{room.status}</span></div><p>{room.room_type}</p><strong>{formatTZS(Number(room.rate) * 100)}</strong><small>per night</small><button disabled={dbStaysQuery.isPending} onClick={() => void setRemoteRoomAction(room, stay)}>{stay ? 'Check out' : room.status === 'Needs Cleaning' ? 'Mark clean' : room.status === 'Available' ? 'Check in' : 'Unavailable'}</button></article>
       })}</div>}
@@ -475,7 +473,7 @@ function PortalPage() {
   if (location.pathname.includes('/lodges') || location.pathname.includes('/taxpayers')) {
     return <article className="panel"><div className="panel-head"><h2>{role === 'TRA_OFFICER' ? 'Taxpayer directory' : 'Registered lodges'}</h2></div>
       {dbLodgesQuery.error && <p className="form-error" role="alert">{getSupabaseError(dbLodgesQuery.error)}</p>}
-      {dbLodgesQuery.isPending ? <p>Loading authorized lodges…</p> : <div className="table-wrap"><table><thead><tr><th>Business</th><th>TIN</th><th>Jurisdiction</th><th>License</th></tr></thead><tbody>{(dbLodgesQuery.data ?? []).map((item) => <tr key={item.id}><td><b>{item.name}</b></td><td>{item.tin}</td><td>{item.ward}, {item.council}</td><td>{item.license_no}</td></tr>)}</tbody></table></div>}
+      {dbLodgesQuery.isPending ? <SkeletonTable columns={4} /> : <div className="table-wrap"><table><thead><tr><th>Business</th><th>TIN</th><th>Jurisdiction</th><th>License</th></tr></thead><tbody>{(dbLodgesQuery.data ?? []).map((item) => <tr key={item.id}><td><b>{item.name}</b></td><td>{item.tin}</td><td>{item.ward}, {item.council}</td><td>{item.license_no}</td></tr>)}</tbody></table></div>}
     </article>
   }
 
@@ -492,7 +490,7 @@ function PortalPage() {
       const loadError = dbStaysQuery.error ?? dbGuestsQuery.error ?? dbPaymentsQuery.error
       return <article className="panel"><div className="panel-head"><h2>Guest ledger</h2><span className="access-note">{role === 'LODGE_OWNER' ? 'Guest identities are restricted' : 'Authorized lodge records'}</span></div>
         {loadError && <p className="form-error" role="alert">{getSupabaseError(loadError)}</p>}
-        {dbStaysQuery.isPending ? <p>Loading authorized stays…</p> : <div className="table-wrap"><table><thead><tr><th>Guest</th><th>Room ID</th><th>Nights</th><th>Payment method</th><th>Booked value</th><th>Paid</th><th>Status</th></tr></thead><tbody>{(dbStaysQuery.data ?? []).map((stay) => {
+        {dbStaysQuery.isPending ? <SkeletonTable columns={7} /> : <div className="table-wrap"><table><thead><tr><th>Guest</th><th>Room ID</th><th>Nights</th><th>Payment method</th><th>Booked value</th><th>Paid</th><th>Status</th></tr></thead><tbody>{(dbStaysQuery.data ?? []).map((stay) => {
           const guest = guestNames.get(stay.guest_id)
           const payment = paymentsByStay.get(stay.id)
           return <tr key={stay.id}><td><b>{role === 'RECEPTIONIST' ? guest?.full_name ?? 'Guest record' : 'Guest identity restricted'}</b>{role === 'RECEPTIONIST' && guest?.nationality && <small>{guest.nationality}</small>}</td><td>{stay.room_id.slice(0, 8)}</td><td>{stay.nights}</td><td>{payment?.methods.size ? [...payment.methods].join(', ') : 'Not paid'}</td><td>{formatTZS(Number(stay.rate) * Number(stay.nights) * 100)}</td><td>{formatTZS((payment?.amount ?? 0) * 100)}</td><td><span className={stay.check_out ? 'status needs-cleaning' : 'status occupied'}>{stay.check_out ? 'Checked out' : 'Active'}</span></td></tr>
@@ -513,13 +511,13 @@ function PortalPage() {
     const totalRooms = rows.reduce((sum, item) => sum + Number(item.rooms), 0)
     const occupied = rows.reduce((sum, item) => sum + Number(item.occupied), 0)
     const booked = rows.reduce((sum, item) => sum + Number(item.booked_turnover), 0)
-    return <>{dashboardQuery.error && <p className="form-error" role="alert">{getSupabaseError(dashboardQuery.error)}</p>}<div className="kpi-grid"><Kpi label="Authorized lodges" value={String(rows.length)} /><Kpi label="Rooms" value={String(totalRooms)} /><Kpi label="Occupied rooms" value={String(occupied)} /><Kpi label="Booked turnover" value={formatTZS(booked * 100)} accent="Aggregate · not a verified levy" /></div><article className="panel"><h2>Authorized jurisdiction overview</h2><div className="table-wrap"><table><thead><tr><th>Lodge</th><th>Rooms</th><th>Occupied</th><th>Booked turnover</th><th>Collected</th></tr></thead><tbody>{rows.map((item) => <tr key={item.lodge_id}><td>{item.lodge_name}</td><td>{item.rooms}</td><td>{item.occupied}</td><td>{formatTZS(Number(item.booked_turnover) * 100)}</td><td>{formatTZS(Number(item.cash_collected) * 100)}</td></tr>)}</tbody></table></div></article></>
+    return <>{dashboardQuery.error && <p className="form-error" role="alert">{getSupabaseError(dashboardQuery.error)}</p>}<div className="kpi-grid"><Kpi label="Authorized lodges" value={String(rows.length)} /><Kpi label="Rooms" value={String(totalRooms)} /><Kpi label="Occupied rooms" value={String(occupied)} /><Kpi label="Booked turnover" value={formatTZS(booked * 100)} note="Aggregate · not a verified levy" /></div><article className="panel"><h2>Authorized jurisdiction overview</h2><div className="table-wrap"><table><thead><tr><th>Lodge</th><th>Rooms</th><th>Occupied</th><th>Booked turnover</th><th>Collected</th></tr></thead><tbody>{rows.map((item) => <tr key={item.lodge_id}><td>{item.lodge_name}</td><td>{item.rooms}</td><td>{item.occupied}</td><td>{formatTZS(Number(item.booked_turnover) * 100)}</td><td>{formatTZS(Number(item.cash_collected) * 100)}</td></tr>)}</tbody></table></div></article></>
   }
   if (role === 'TRA_OFFICER') {
     const rows = dashboardQuery.data ?? []
     const turnover = rows.reduce((sum, item) => sum + Number(item.booked_turnover), 0)
     const nights = rows.reduce((sum, item) => sum + Number(item.booked_nights), 0)
-    return <>{dashboardQuery.error && <p className="form-error" role="alert">{getSupabaseError(dashboardQuery.error)}</p>}<div className="kpi-grid"><Kpi label="Authorized taxpayers" value={String(rows.length)} /><Kpi label="Logged guest nights" value={String(nights)} /><Kpi label="Booked turnover" value={formatTZS(turnover * 100)} accent="Recorded, not verified" /><Kpi label="Tax assessment" value="Not calculated" accent="No verified statutory configuration" /></div><article className="panel"><h2>Authorized taxpayer directory</h2><p className="warning-text">Turnover metrics are review indicators, not tax findings.</p><div className="table-wrap"><table><thead><tr><th>Business</th><th>Rooms</th><th>Occupied</th><th>Guest nights</th><th>Booked turnover</th></tr></thead><tbody>{rows.map((item) => <tr key={item.lodge_id}><td>{item.lodge_name}</td><td>{item.rooms}</td><td>{item.occupied}</td><td>{item.booked_nights}</td><td>{formatTZS(Number(item.booked_turnover) * 100)}</td></tr>)}</tbody></table></div></article></>
+    return <>{dashboardQuery.error && <p className="form-error" role="alert">{getSupabaseError(dashboardQuery.error)}</p>}<div className="kpi-grid"><Kpi label="Authorized taxpayers" value={String(rows.length)} /><Kpi label="Logged guest nights" value={String(nights)} /><Kpi label="Booked turnover" value={formatTZS(turnover * 100)} note="Recorded, not verified" /><Kpi label="Tax assessment" value="Not calculated" note="No verified statutory configuration" /></div><article className="panel"><h2>Authorized taxpayer directory</h2><p className="warning-text">Turnover metrics are review indicators, not tax findings.</p><div className="table-wrap"><table><thead><tr><th>Business</th><th>Rooms</th><th>Occupied</th><th>Guest nights</th><th>Booked turnover</th></tr></thead><tbody>{rows.map((item) => <tr key={item.lodge_id}><td>{item.lodge_name}</td><td>{item.rooms}</td><td>{item.occupied}</td><td>{item.booked_nights}</td><td>{formatTZS(Number(item.booked_turnover) * 100)}</td></tr>)}</tbody></table></div></article></>
   }
 
   if (role === 'RECEPTIONIST') {
@@ -535,7 +533,7 @@ function PortalPage() {
   if (role === 'LODGE_OWNER') {
     const row = (dashboardQuery.data ?? []).find((item) => item.lodge_id === lodgeId)
     if (dashboardQuery.error) return <p className="form-error" role="alert">{getSupabaseError(dashboardQuery.error)}</p>
-    return <><div className="kpi-grid"><Kpi label="Monthly booked turnover" value={formatTZS(Number(row?.booked_turnover ?? 0) * 100)} /><Kpi label="Cash collected" value={formatTZS(Number(row?.cash_collected ?? 0) * 100)} /><Kpi label="Occupancy" value={`${row?.rooms ? Math.round(Number(row.occupied) / Number(row.rooms) * 100) : 0}%`} /><Kpi label="Active stays" value={String(row?.occupied ?? 0)} /><Kpi label="Guest nights" value={String(row?.booked_nights ?? 0)} /><Kpi label="Tax calculations" value="Not configured" accent="Requires verified statutory rules" /></div><article className="panel"><div className="panel-head"><h2>Monthly operational summary</h2><span className="status active-status">Supabase data</span></div><p>Booked turnover and collected payments are separate measures. Government obligations are not calculated or submitted.</p></article></>
+    return <><div className="kpi-grid"><Kpi label="Monthly booked turnover" value={formatTZS(Number(row?.booked_turnover ?? 0) * 100)} /><Kpi label="Cash collected" value={formatTZS(Number(row?.cash_collected ?? 0) * 100)} /><Kpi label="Occupancy" value={`${row?.rooms ? Math.round(Number(row.occupied) / Number(row.rooms) * 100) : 0}%`} /><Kpi label="Active stays" value={String(row?.occupied ?? 0)} /><Kpi label="Guest nights" value={String(row?.booked_nights ?? 0)} /><Kpi label="Tax calculations" value="Not configured" note="Requires verified statutory rules" /></div><article className="panel"><div className="panel-head"><h2>Monthly operational summary</h2><span className="status active-status">Supabase data</span></div><p>Booked turnover and collected payments are separate measures. Government obligations are not calculated or submitted.</p></article></>
   }
   return <article className="panel"><h2>Module not connected</h2><p>This workflow is not connected to the live database yet.</p></article>
 }
@@ -653,7 +651,7 @@ function SupabaseReservationsPage({ lodgeId, rooms }: { lodgeId: string; rooms: 
     </form></article>
     <article className="panel"><h3>Reservation list</h3>
       {loadError && <p className="form-error" role="alert">{getSupabaseError(loadError)}</p>}
-      {reservationsQuery.isPending ? <p>Loading reservations…</p> : <div className="table-wrap"><table><thead><tr><th>Guest</th><th>Room</th><th>Check-in</th><th>Expected checkout</th><th>Rate</th><th>Status</th><th></th></tr></thead><tbody>
+      {reservationsQuery.isPending ? <SkeletonTable columns={7} /> : <div className="table-wrap"><table><thead><tr><th>Guest</th><th>Room</th><th>Check-in</th><th>Expected checkout</th><th>Rate</th><th>Status</th><th></th></tr></thead><tbody>
         {(reservationsQuery.data ?? []).map((reservation) => {
           const contact = contacts.get(reservation.id)
           return <tr key={reservation.id}><td><b>{contact?.guest_name ?? 'Guest'}</b>{contact?.phone && <small>{contact.phone}</small>}</td><td>{roomNumbers.get(reservation.room_id) ?? reservation.room_id.slice(0, 8)}</td><td>{new Date(reservation.check_in).toLocaleString()}</td><td>{new Date(reservation.expected_out).toLocaleString()}</td><td>{formatTZS(Number(reservation.rate) * 100)}</td><td>{reservation.status}</td><td>{reservation.status === 'CONFIRMED' && <button className="secondary" type="button" disabled={busy} onClick={() => void cancel(reservation.id)}>Cancel</button>}</td></tr>
@@ -752,7 +750,7 @@ function SupabaseShiftPage({ lodgeId }: { lodgeId: string }) {
     {shiftQuery.error && <p className="form-error" role="alert">{getSupabaseError(shiftQuery.error)}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     {result && <article className="panel"><h3>Shift reconciled</h3><p>Expected cash: {formatTZS(result.expected_cash * 100)}</p><p>Counted cash: {formatTZS(result.counted_cash * 100)}</p><p>Difference: {formatTZS(result.difference * 100)}</p></article>}
-    {shiftQuery.isPending ? <p>Loading shift…</p> : shiftQuery.data ? <article className="panel"><h3>Open shift</h3><p>Opened {new Date(shiftQuery.data.opened_at).toLocaleString()}</p><p>Opening cash: {formatTZS(Number(shiftQuery.data.opening_cash) * 100)}</p><form onSubmit={(event) => void closeShift(event)}><label>Counted cash (TZS)<input name="countedCash" type="number" min="0" step="1" required /></label><button className="primary" type="submit" disabled={busy}>{busy ? 'Closing…' : 'Close and reconcile shift'}</button></form></article> : <article className="panel"><h3>No open shift</h3><form onSubmit={(event) => void openShift(event)}><label>Opening cash (TZS)<input name="openingCash" type="number" min="0" step="1" required defaultValue={0} /></label><button className="primary" type="submit" disabled={busy}>{busy ? 'Opening…' : 'Open shift'}</button></form></article>}
+    {shiftQuery.isPending ? <SkeletonCard lines={2} /> : shiftQuery.data ? <article className="panel"><h3>Open shift</h3><p>Opened {new Date(shiftQuery.data.opened_at).toLocaleString()}</p><p>Opening cash: {formatTZS(Number(shiftQuery.data.opening_cash) * 100)}</p><form onSubmit={(event) => void closeShift(event)}><label>Counted cash (TZS)<input name="countedCash" type="number" min="0" step="1" required /></label><button className="primary" type="submit" disabled={busy}>{busy ? 'Closing…' : 'Close and reconcile shift'}</button></form></article> : <article className="panel"><h3>No open shift</h3><form onSubmit={(event) => void openShift(event)}><label>Opening cash (TZS)<input name="openingCash" type="number" min="0" step="1" required defaultValue={0} /></label><button className="primary" type="submit" disabled={busy}>{busy ? 'Opening…' : 'Open shift'}</button></form></article>}
   </>
 }
 

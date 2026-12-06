@@ -7,6 +7,9 @@ import { getSupabaseError, supabase } from '../lib/supabase'
 import { selectTotpFactor } from '../lib/mfa'
 import { AuthLayout } from '../components/AuthLayout'
 import { SubmitButton, TextField } from '../components/FormField'
+import { Kpi } from '../components/Kpi'
+import { EmptyState } from '../components/EmptyState'
+import { SkeletonKpiRow, SkeletonTable } from '../components/Skeleton'
 
 const adminSections = [
   ['dashboard', 'Dashboard'],
@@ -923,7 +926,7 @@ export function SystemAdminPortal() {
       </details>
       <label>Search by email<input type="search" value={userSearch} onChange={(event) => { setUserSearch(event.target.value); setUserPage(0) }} placeholder="name@example.com" /></label>
       {profilesQuery.error && <ErrorMessage>{getSupabaseError(profilesQuery.error)}</ErrorMessage>}
-      {profilesQuery.isPending ? <p>Loading accounts…</p> : <div className="table-wrap"><table><thead><tr><th>Name / email</th><th>Role</th><th>Institution / jurisdiction / lodge</th><th>Status</th><th>Created</th><th>Last sign-in</th><th>Action</th></tr></thead><tbody>
+      {profilesQuery.isPending ? <SkeletonTable columns={7} /> : <div className="table-wrap"><table><thead><tr><th>Name / email</th><th>Role</th><th>Institution / jurisdiction / lodge</th><th>Status</th><th>Created</th><th>Last sign-in</th><th>Action</th></tr></thead><tbody>
         {(profilesQuery.data?.rows ?? []).map((profile) => <tr key={profile.user_id}>
           <td><b>{profile.full_name ?? 'Name not recorded'}</b><small>{profile.email ?? 'Email not recorded'}</small><small>{profile.phone ?? 'Phone not recorded'}</small></td>
           <td>{profile.role.replaceAll('_', ' ')}</td>
@@ -951,7 +954,7 @@ export function SystemAdminPortal() {
 
     {section === 'approvals' && <Panel title="Owner verification applications">
       {applicationsQuery.error && <ErrorMessage>{getSupabaseError(applicationsQuery.error)}</ErrorMessage>}
-      {applicationsQuery.isPending ? <p>Loading applications…</p> : (applicationsQuery.data ?? []).length === 0 ? <p>No pending applications.</p> : (applicationsQuery.data ?? []).map((application) => {
+      {applicationsQuery.isPending ? <SkeletonTable columns={4} /> : (applicationsQuery.data ?? []).length === 0 ? <EmptyState title="No pending applications" /> : (applicationsQuery.data ?? []).map((application) => {
         const docs = (documentsQuery.data ?? []).filter((document) => document.application_id === application.id)
         const isSelected = selectedApplication === application.id
         return <article className="panel" key={application.id}>
@@ -1059,7 +1062,7 @@ export function SystemAdminPortal() {
     {(section === 'settings' || section === 'app-management') && <>
       <Panel title="Application settings">
         {settingsQuery.error && <ErrorMessage>{getSupabaseError(settingsQuery.error)}</ErrorMessage>}
-        {settingsQuery.isPending ? <p>Loading application settings…</p> : <div className="table-wrap"><table><thead><tr><th>Setting</th><th>Current value</th><th>Update</th></tr></thead><tbody>
+        {settingsQuery.isPending ? <SkeletonTable columns={3} /> : <div className="table-wrap"><table><thead><tr><th>Setting</th><th>Current value</th><th>Update</th></tr></thead><tbody>
           {(settingsQuery.data?.settings ?? []).map((setting) => <tr key={setting.setting_key}><td>{setting.setting_key}</td><td><code>{JSON.stringify(setting.setting_value)}</code></td><td><form onSubmit={(event) => void updateSetting(event)}><input type="hidden" name="key" value={setting.setting_key} /><label>JSON value<input name="value" defaultValue={JSON.stringify(setting.setting_value)} /></label><label>Audit reason<input name="reason" required minLength={3} /></label><button className="secondary" type="submit" disabled={settingBusy}>Save</button></form></td></tr>)}
         </tbody></table></div>}
       </Panel>
@@ -1096,7 +1099,7 @@ export function SystemAdminPortal() {
 }
 
 function AdminDashboard({ data, error, loading }: { data?: AdminDashboard; error: string | null; loading: boolean }) {
-  if (loading) return <p>Loading database-backed platform metrics…</p>
+  if (loading) return <SkeletonKpiRow count={12} />
   if (error) return <ErrorMessage>{error}</ErrorMessage>
   if (!data) return <ErrorMessage>Administrative dashboard returned no metrics.</ErrorMessage>
   return <>
@@ -1112,7 +1115,7 @@ function AdminDashboard({ data, error, loading }: { data?: AdminDashboard; error
       <Kpi label="Lodge owners" value={String(data.lodge_owners)} />
       <Kpi label="Receptionists" value={String(data.receptionists)} />
       <Kpi label="Database health" value={data.database_health.toUpperCase()} />
-      <Kpi label="Edge Function health" value={data.edge_function_health.length ? 'Recent reports available' : 'Unknown'} accent="No heartbeat means unknown, not healthy" />
+      <Kpi label="Edge Function health" value={data.edge_function_health.length ? 'Recent reports available' : 'Unknown'} note="No heartbeat means unknown, not healthy" />
     </div>
     <Panel title="Integration status">
       {data.integration_status.length ? <div className="table-wrap"><table><thead><tr><th>Provider</th><th>Status</th></tr></thead><tbody>{data.integration_status.map((item) => <tr key={item.provider}><td>{item.provider}</td><td>{item.status}</td></tr>)}</tbody></table></div> : <p>No integration status records are available.</p>}
@@ -1130,12 +1133,9 @@ function DataTable({ title, error, pending, columns, rows }: {
 }) {
   return <Panel title={title}>
     <ErrorMessage>{error}</ErrorMessage>
-    {pending ? <p>Loading authorized data…</p> : <div className="table-wrap"><table><thead><tr>{columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>
-      {rows.length ? rows.map((row, index) => <tr key={`${title}-${index}`}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>) : <tr><td colSpan={columns.length}>No records found.</td></tr>}
+    {pending ? <SkeletonTable columns={columns.length} /> : <div className="table-wrap"><table><thead><tr>{columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>
+      {rows.length ? rows.map((row, index) => <tr key={`${title}-${index}`}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>) : <tr><td colSpan={columns.length}><EmptyState title="No records found" /></td></tr>}
     </tbody></table></div>}
   </Panel>
 }
 
-function Kpi({ label, value, accent }: { label: string; value: string; accent?: string }) {
-  return <article className="kpi"><p>{label}</p><strong>{value}</strong>{accent && <small>{accent}</small>}</article>
-}

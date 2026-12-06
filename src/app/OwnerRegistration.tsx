@@ -6,6 +6,7 @@ import { getSupabaseError, fetchAuthProfile, supabase } from '../lib/supabase'
 import { useAppStore } from '../stores/appStore'
 import { AuthLayout } from '../components/AuthLayout'
 import { PasswordField, SubmitButton, TextField } from '../components/FormField'
+import { SkeletonTable } from '../components/Skeleton'
 
 const requiredDocuments = [
   { kind: 'BUSINESS_LICENSE', label: 'Business license' },
@@ -559,7 +560,7 @@ export function OwnerStaffPage() {
     </article>
     <article className="panel"><h3>Receptionist access</h3>
       {staffQuery.error && <p className="form-error" role="alert">{getSupabaseError(staffQuery.error)}</p>}
-      {staffQuery.isPending ? <p>Loading assigned staff…</p> : <div className="table-wrap"><table><thead><tr><th>Staff ID</th><th>Job title</th><th>Status</th><th>Action</th></tr></thead><tbody>
+      {staffQuery.isPending ? <SkeletonTable columns={4} /> : <div className="table-wrap"><table><thead><tr><th>Staff ID</th><th>Job title</th><th>Status</th><th>Action</th></tr></thead><tbody>
         {(staffQuery.data ?? []).map((staff) => <tr key={staff.id}>
           <td>{staff.user_id}</td><td>{staff.job_title}</td><td>{staff.active ? 'Active' : 'Suspended'}</td>
           <td><button className="secondary" type="button" disabled={busy} onClick={() => void setAccess(staff.user_id, !staff.active)}>{staff.active ? 'Suspend' : 'Restore'}</button></td>

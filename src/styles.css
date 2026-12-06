@@ -145,7 +145,12 @@ button { cursor: pointer; }
 .kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px}
 .kpi p{margin:0 0 8px;color:var(--text-muted);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
 .kpi strong{font-size:22px;font-weight:600;letter-spacing:-0.01em}
-.kpi small{display:inline-block;margin-top:8px;padding:2px 8px;border-radius:999px;background:var(--success-bg);color:var(--success-fg);font-size:12px;font-weight:600}
+.kpi-value{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.kpi-delta{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;background:var(--neutral-bg);color:var(--neutral-fg)}
+.kpi-delta.positive{background:var(--success-bg);color:var(--success-fg)}
+.kpi-delta.negative{background:var(--danger-bg);color:var(--danger-fg)}
+.kpi-delta.warning{background:var(--warn-bg);color:var(--warn-fg)}
+.kpi-note{display:block;margin-top:8px;font-size:12px;line-height:1.4;color:var(--text-muted)}
 .panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:20px}
 .panel h2{margin-top:0;font-size:15px;font-weight:600}
 .panel-head,.section-heading,.drawer-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
@@ -191,6 +196,11 @@ td small{display:block;color:var(--text-muted);margin-top:2px;font-size:12px}
 /* ---------- Feedback ---------- */
 .form-error{color:var(--danger-fg);background:var(--danger-bg);padding:10px 12px;border-radius:var(--radius-md);font-size:13px;margin:0}
 .loading-page{min-height:100vh;display:grid;place-items:center;color:var(--text-muted)}
+
+/* ---------- Empty states ---------- */
+.empty-state{display:grid;justify-items:center;gap:4px;padding:28px 16px;text-align:center}
+.empty-title{margin:0;font-size:14px;font-weight:500;color:var(--text)}
+.empty-description{margin:0;font-size:13px;color:var(--text-muted)}
 
 /* ---------- Skeletons ---------- */
 .skeleton{position:relative;overflow:hidden;background:var(--surface-2);border-radius:var(--radius-sm)}
