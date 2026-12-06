@@ -204,6 +204,22 @@ td small{display:block;color:var(--text-muted);margin-top:2px;font-size:12px}
 .form-error{color:var(--danger-fg);background:var(--danger-bg);padding:10px 12px;border-radius:var(--radius-md);font-size:13px;margin:0}
 .loading-page{min-height:100vh;display:grid;place-items:center;color:var(--text-muted)}
 
+/* ---------- Status and settings ---------- */
+.status-pill{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap;background:var(--neutral-bg);color:var(--neutral-fg)}
+.status-pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.8}
+.status-pill[data-tone="positive"]{background:var(--success-bg);color:var(--success-fg)}
+.status-pill[data-tone="negative"]{background:var(--danger-bg);color:var(--danger-fg)}
+.status-pill[data-tone="warning"]{background:var(--warn-bg);color:var(--warn-fg)}
+.setting-editor{display:grid;gap:12px;min-width:240px}
+.setting-editor label:not(.switch-row){display:grid;gap:6px;font-size:13px;font-weight:500}
+.switch-row{display:flex;align-items:center;gap:10px;font-size:14px;cursor:pointer}
+.switch-row input{width:36px;height:20px;accent-color:var(--accent);margin:0}
+.setting-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.setting-actions .primary{padding:8px 14px}
+.setting-current{font-size:12px;color:var(--text-muted)}
+td small code{font-size:11px}
+code{font-family:var(--font-mono);font-size:12px;color:var(--text-muted)}
+
 /* ---------- Empty states ---------- */
 .empty-state{display:grid;justify-items:center;gap:4px;padding:28px 16px;text-align:center}
 .empty-title{margin:0;font-size:14px;font-weight:500;color:var(--text)}

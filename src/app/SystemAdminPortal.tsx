@@ -9,6 +9,9 @@ import { AuthLayout } from '../components/AuthLayout'
 import { SubmitButton, TextField } from '../components/FormField'
 import { Kpi } from '../components/Kpi'
 import { EmptyState } from '../components/EmptyState'
+import { StatusPill } from '../components/StatusPill'
+import { SettingEditor } from '../components/SettingEditor'
+import { humanize, shortId, targetLabel, formatSettingValue, settingKind } from '../lib/format'
 import { SkeletonKpiRow, SkeletonTable } from '../components/Skeleton'
 
 const adminSections = [
@@ -761,30 +764,14 @@ export function SystemAdminPortal() {
     }
   }
 
-  const updateSetting = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
+  const saveSetting = async (key: string, next: unknown, reason: string) => {
     if (!supabase) return
-    const values = new FormData(event.currentTarget)
-    const key = String(values.get('key') ?? '')
-    const text = String(values.get('value') ?? '')
-    const reason = String(values.get('reason') ?? '').trim()
-    let value: Json
-    try {
-      value = JSON.parse(text)
-    } catch {
-      setSettingError('Enter a valid JSON value, such as true, 60, "en", or ["en","sw"].')
-      return
-    }
-    if (!reason) {
-      setSettingError('Enter an audit reason for this setting change.')
-      return
-    }
     setSettingBusy(true)
     setSettingError(null)
     try {
       const { error } = await supabase.rpc('update_application_setting', {
         p_key: key,
-        p_value: value,
+        p_value: next as Json,
         p_reason: reason
       })
       if (error) throw error
@@ -929,9 +916,9 @@ export function SystemAdminPortal() {
       {profilesQuery.isPending ? <SkeletonTable columns={7} /> : <div className="table-wrap"><table><thead><tr><th>Name / email</th><th>Role</th><th>Institution / jurisdiction / lodge</th><th>Status</th><th>Created</th><th>Last sign-in</th><th>Action</th></tr></thead><tbody>
         {(profilesQuery.data?.rows ?? []).map((profile) => <tr key={profile.user_id}>
           <td><b>{profile.full_name ?? 'Name not recorded'}</b><small>{profile.email ?? 'Email not recorded'}</small><small>{profile.phone ?? 'Phone not recorded'}</small></td>
-          <td>{profile.role.replaceAll('_', ' ')}</td>
+          <td>{humanize(profile.role)}</td>
           <td>{[profile.region, profile.district, profile.council, profile.ward, profile.lodge_id].filter(Boolean).join(' · ') || '—'}</td>
-          <td>{profile.account_status}</td>
+          <td><StatusPill value={profile.account_status} /></td>
           <td>{formatDate(profile.created_at)}</td>
           <td title="Auth Admin API activity is not exposed to the client">Not available</td>
           <td>{profile.role !== 'SYSTEM_ADMIN' && (profile.account_status === 'ACTIVE'
@@ -949,7 +936,7 @@ export function SystemAdminPortal() {
         <button className="secondary" type="button" onClick={() => setUserAction(null)}>Cancel</button>
       </form>}
       <div className="panel-head"><span>{profilesQuery.data?.count ?? 0} accounts</span><div><button className="secondary" type="button" disabled={userPage === 0} onClick={() => setUserPage((page) => page - 1)}>Previous</button><button className="secondary" type="button" disabled={(userPage + 1) * 25 >= (profilesQuery.data?.count ?? 0)} onClick={() => setUserPage((page) => page + 1)}>Next</button></div></div>
-      <p>Invitation creation, password resets and session revocation require the server-side Auth Admin function and are not exposed as direct client operations.</p>
+      <p>Invitations, password resets, and session changes are handled by the server.</p>
     </Panel>}
 
     {section === 'approvals' && <Panel title="Owner verification applications">
@@ -1061,14 +1048,19 @@ export function SystemAdminPortal() {
 
     {(section === 'settings' || section === 'app-management') && <>
       <Panel title="Application settings">
+        {settingError && <ErrorMessage>{settingError}</ErrorMessage>}
         {settingsQuery.error && <ErrorMessage>{getSupabaseError(settingsQuery.error)}</ErrorMessage>}
-        {settingsQuery.isPending ? <SkeletonTable columns={3} /> : <div className="table-wrap"><table><thead><tr><th>Setting</th><th>Current value</th><th>Update</th></tr></thead><tbody>
-          {(settingsQuery.data?.settings ?? []).map((setting) => <tr key={setting.setting_key}><td>{setting.setting_key}</td><td><code>{JSON.stringify(setting.setting_value)}</code></td><td><form onSubmit={(event) => void updateSetting(event)}><input type="hidden" name="key" value={setting.setting_key} /><label>JSON value<input name="value" defaultValue={JSON.stringify(setting.setting_value)} /></label><label>Audit reason<input name="reason" required minLength={3} /></label><button className="secondary" type="submit" disabled={settingBusy}>Save</button></form></td></tr>)}
+        {settingsQuery.isPending ? <SkeletonTable columns={3} /> : <div className="table-wrap"><table><thead><tr><th>Setting</th><th>Current</th><th>Change</th></tr></thead><tbody>
+          {(settingsQuery.data?.settings ?? []).map((setting) => <tr key={setting.setting_key}>
+            <td><b>{humanize(setting.setting_key)}</b><small><code>{setting.setting_key}</code></small></td>
+            <td>{settingKind(setting.setting_value) === 'boolean' ? <StatusPill value={Boolean(setting.setting_value)} /> : formatSettingValue(setting.setting_value)}</td>
+            <td><SettingEditor settingKey={setting.setting_key} value={setting.setting_value} busy={settingBusy} onSave={saveSetting} /></td>
+          </tr>)}
         </tbody></table></div>}
       </Panel>
-      {section === 'app-management' && <Panel title="Feature flags (presentation only; never authorization)">
+      {section === 'app-management' && <Panel title="Feature flags">
         <div className="table-wrap"><table><thead><tr><th>Feature</th><th>Description</th><th>Enabled</th><th>Audit reason</th><th></th></tr></thead><tbody>
-          {(settingsQuery.data?.flags ?? []).map((flag) => <tr key={flag.flag_key}><td>{flag.flag_key}</td><td>{flag.description}</td><td><form onSubmit={(event) => void updateFlag(event)}><input type="hidden" name="key" value={flag.flag_key} /><input type="hidden" name="description" value={flag.description} /><label className="checkbox"><input name="enabled" type="checkbox" defaultChecked={flag.enabled} />Enabled</label><label>Reason<input name="reason" required minLength={3} /></label><button className="secondary" type="submit" disabled={settingBusy}>Update</button></form></td><td>{formatDate(flag.updated_at)}</td><td></td></tr>)}
+          {(settingsQuery.data?.flags ?? []).map((flag) => <tr key={flag.flag_key}><td><b>{humanize(flag.flag_key)}</b><small><code>{flag.flag_key}</code></small></td><td>{flag.description}</td><td><form onSubmit={(event) => void updateFlag(event)}><input type="hidden" name="key" value={flag.flag_key} /><input type="hidden" name="description" value={flag.description} /><label className="checkbox"><input name="enabled" type="checkbox" defaultChecked={flag.enabled} />Enabled</label><label>Reason<input name="reason" required minLength={3} /></label><button className="secondary" type="submit" disabled={settingBusy}>Update</button></form></td><td>{formatDate(flag.updated_at)}</td><td></td></tr>)}
         </tbody></table></div>
       </Panel>}
     </>}
@@ -1086,7 +1078,7 @@ export function SystemAdminPortal() {
       </Panel>
       <DataTable title="Published announcements" error={announcementsQuery.error ? getSupabaseError(announcementsQuery.error) : null} pending={announcementsQuery.isPending} columns={['Title', 'Audience', 'Active', 'Starts', 'Ends']} rows={(announcementsQuery.data ?? []).map((row) => [row.title, row.audience, String(row.active), formatDate(row.starts_at), formatDate(row.ends_at)])} />
     </>}
-    {section === 'audit-logs' && <DataTable title="Immutable administrative activity" error={auditQuery.error ? getSupabaseError(auditQuery.error) : null} pending={auditQuery.isPending} columns={['Time', 'Actor', 'Action', 'Target', 'Reason']} rows={(auditQuery.data ?? []).map((row) => [formatDate(row.created_at), row.actor_id, row.action, `${row.target_type}:${row.target_id ?? '—'}`, row.reason])} />}
+    {section === 'audit-logs' && <DataTable title="Immutable administrative activity" error={auditQuery.error ? getSupabaseError(auditQuery.error) : null} pending={auditQuery.isPending} columns={['Time', 'Actor', 'Action', 'Target', 'Reason']} rows={(auditQuery.data ?? []).map((row) => [formatDate(row.created_at), <span title={row.actor_id}>{shortId(row.actor_id)}</span>, humanize(row.action), targetLabel(row.target_type, row.target_id), row.reason])} />}
     {section === 'system-health' && <>
       <div className="kpi-grid">
         <Kpi label="Database health" value={dashboardQuery.data?.database_health ?? 'Unknown'} />
@@ -1114,13 +1106,13 @@ function AdminDashboard({ data, error, loading }: { data?: AdminDashboard; error
       <Kpi label="TRA accounts" value={String(data.tra_accounts)} />
       <Kpi label="Lodge owners" value={String(data.lodge_owners)} />
       <Kpi label="Receptionists" value={String(data.receptionists)} />
-      <Kpi label="Database health" value={data.database_health.toUpperCase()} />
-      <Kpi label="Edge Function health" value={data.edge_function_health.length ? 'Recent reports available' : 'Unknown'} note="No heartbeat means unknown, not healthy" />
+      <Kpi label="Database" value={humanize(data.database_health)} delta={data.database_health === 'ok' ? 'Healthy' : 'Needs attention'} tone={data.database_health === 'ok' ? 'positive' : 'warning'} />
+      <Kpi label="Edge functions" value={data.edge_function_health.length ? 'Reporting' : 'Not reporting'} delta={data.edge_function_health.length ? 'Live' : 'Unknown'} tone={data.edge_function_health.length ? 'positive' : 'warning'} note={data.edge_function_health.length ? undefined : 'No recent heartbeat yet. Unknown is not the same as unhealthy.'} />
     </div>
     <Panel title="Integration status">
       {data.integration_status.length ? <div className="table-wrap"><table><thead><tr><th>Provider</th><th>Status</th></tr></thead><tbody>{data.integration_status.map((item) => <tr key={item.provider}><td>{item.provider}</td><td>{item.status}</td></tr>)}</tbody></table></div> : <p>No integration status records are available.</p>}
     </Panel>
-    <DataTable title="Recent administrative activity" error={null} pending={false} columns={['Time', 'Actor', 'Action', 'Target']} rows={data.recent_activity.map((item) => [formatDate(item.created_at), item.actor_id, item.action, `${item.target_type}:${item.target_id ?? '—'}`])} />
+    <DataTable title="Recent administrative activity" error={null} pending={false} columns={['Time', 'Actor', 'Action', 'Target']} rows={data.recent_activity.map((item) => [formatDate(item.created_at), <span title={item.actor_id}>{shortId(item.actor_id)}</span>, humanize(item.action), targetLabel(item.target_type, item.target_id)])} />
   </>
 }
 
@@ -1134,7 +1126,7 @@ function DataTable({ title, error, pending, columns, rows }: {
   return <Panel title={title}>
     <ErrorMessage>{error}</ErrorMessage>
     {pending ? <SkeletonTable columns={columns.length} /> : <div className="table-wrap"><table><thead><tr>{columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>
-      {rows.length ? rows.map((row, index) => <tr key={`${title}-${index}`}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>) : <tr><td colSpan={columns.length}><EmptyState title="No records found" /></td></tr>}
+      {rows.length ? rows.map((row, index) => <tr key={`${title}-${index}`}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>) : <tr><td colSpan={columns.length}><EmptyState title="Nothing here yet" description="Records will appear here once they exist." /></td></tr>}
     </tbody></table></div>}
   </Panel>
 }
