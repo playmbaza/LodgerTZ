@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { getSupabaseError, fetchAuthProfile, supabase } from '../lib/supabase'
 import { useAppStore } from '../stores/appStore'
 import { AuthLayout } from '../components/AuthLayout'
-import { PasswordField, SubmitButton, TextField } from '../components/FormField'
+import { PasswordField, SubmitButton } from '../components/FormField'
 import { SkeletonTable } from '../components/Skeleton'
 
 const requiredDocuments = [
@@ -13,95 +13,7 @@ const requiredDocuments = [
   { kind: 'TIN_CERTIFICATE', label: 'TIN certificate' }
 ] as const
 
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const passwordPattern = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/
-
-export function OwnerRegistrationRequestPage() {
-  const { t } = useTranslation()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [submitted, setSubmitted] = useState(false)
-  const [fieldErrors, setFieldErrors] = useState<{ fullName?: string; email?: string }>({})
-
-  const validateName = (value: string) => (value.trim().length >= 2 ? undefined : 'Enter your full name.')
-  const validateEmail = (value: string) => (emailPattern.test(value.trim()) ? undefined : 'Enter a valid email address.')
-
-  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!supabase) {
-      setError('Supabase authentication is not configured.')
-      return
-    }
-    const form = new FormData(event.currentTarget)
-    const formElement = event.currentTarget
-    const fullName = String(form.get('fullName') ?? '').trim()
-    const email = String(form.get('email') ?? '').trim()
-    const nextErrors = { fullName: validateName(fullName), email: validateEmail(email) }
-    setFieldErrors(nextErrors)
-    if (nextErrors.fullName || nextErrors.email) return
-    setBusy(true)
-    setError(null)
-    try {
-      const { error: requestError } = await supabase.functions.invoke('owner-registration', {
-        body: {
-          fullName,
-          email,
-          phone: String(form.get('phone') ?? '').trim()
-        }
-      })
-      if (requestError) throw requestError
-      setSubmitted(true)
-      formElement.reset()
-    } catch (requestError) {
-      setError(getSupabaseError(requestError))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <AuthLayout
-      title={t('ownerRegistration.requestTitle')}
-      description={t('ownerRegistration.requestDescription')}
-      footer={<a href="/login">Back to sign in</a>}
-    >
-      {submitted
-        ? <p className="form-success" role="status">If eligible, an invitation will be sent to that email address.</p>
-        : (
-          <form className="auth-form" onSubmit={(event) => void submit(event)} noValidate>
-            <TextField
-              name="fullName"
-              label={t('ownerRegistration.fullName')}
-              autoComplete="name"
-              maxLength={120}
-              onBlur={(event) => setFieldErrors((prev) => ({ ...prev, fullName: validateName(event.target.value) }))}
-              error={fieldErrors.fullName}
-            />
-            <TextField
-              name="email"
-              type="email"
-              label={t('ownerRegistration.email')}
-              autoComplete="email"
-              placeholder="you@example.com"
-              maxLength={254}
-              onBlur={(event) => setFieldErrors((prev) => ({ ...prev, email: validateEmail(event.target.value) }))}
-              error={fieldErrors.email}
-            />
-            <TextField
-              name="phone"
-              type="tel"
-              label={t('ownerRegistration.phone')}
-              autoComplete="tel"
-              placeholder="+255 700 000 000"
-              maxLength={32}
-            />
-            {error && <p className="form-error" role="alert">{error}</p>}
-            <SubmitButton busy={busy} disabled={!supabase} idle={t('ownerRegistration.requestInvite')} pending="Submitting…" />
-          </form>
-        )}
-    </AuthLayout>
-  )
-}
 
 export function SetPasswordPage() {
   const navigate = useNavigate()

@@ -18,7 +18,7 @@ import { Kpi } from '../components/Kpi'
 import { AuthLayout } from '../components/AuthLayout'
 import { PasswordField, SelectField, SubmitButton, TextField } from '../components/FormField'
 import { Drawer } from '../components/Drawer'
-import { OwnerOnboardingPage, OwnerRegistrationRequestPage, OwnerStaffPage, SetPasswordPage } from './OwnerRegistration'
+import { OwnerOnboardingPage, OwnerStaffPage, SetPasswordPage } from './OwnerRegistration'
 
 const roleLinks: Record<Role, { label: string; to: string; icon: typeof LayoutDashboard }[]> = {
   SYSTEM_ADMIN: [
@@ -151,7 +151,7 @@ function LoginPage() {
   return (
     <AuthLayout
       title="Sign in"
-      footer={<>New lodge owner? <a href="/register">Request access</a></>}
+      footer={<>Accounts are created by an administrator. Contact your office if you need access.</>}
     >
       {!isSupabaseConfigured && <p className="form-error" role="alert">Authentication is not configured. Contact your administrator.</p>}
       <form className="auth-form" onSubmit={signIn} noValidate>
@@ -854,7 +854,7 @@ export default function App() {
     <AuthSync />
     <Routes>
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<OwnerRegistrationRequestPage />} />
+      <Route path="/register" element={<Navigate to="/login" replace />} />
       <Route path="/set-password" element={<SetPasswordPage />} />
       <Route path="/registration-status" element={<ProtectedLayout allowed={['LODGE_OWNER']} />} />
       <Route path="/unauthorized" element={<UnauthorizedPage />} />
