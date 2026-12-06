@@ -18,6 +18,7 @@ import { GovernmentPage, type InstitutionRow, type OfficerAssignmentRow } from '
 import { TraPage, type TraOfficeRow, type TraAssignmentRow } from './admin/TraPage'
 import { LocationsPage, type JurisdictionRow } from './admin/LocationsPage'
 import { PermissionsPage } from './admin/PermissionsPage'
+import { NotificationsPage, type AnnouncementRow } from './admin/NotificationsPage'
 import { SettingEditor } from '../components/SettingEditor'
 import { humanize, shortId, targetLabel, formatSettingValue, settingKind } from '../lib/format'
 import { SkeletonKpiRow, SkeletonTable } from '../components/Skeleton'
@@ -1061,18 +1062,13 @@ export function SystemAdminPortal() {
     </>}
 
     {section === 'integrations' && <DataTable title="Recorded integration events" error={integrationsQuery.error ? getSupabaseError(integrationsQuery.error) : null} pending={integrationsQuery.isPending} columns={['Provider', 'Status', 'Lodge ID', 'Recorded']} rows={(integrationsQuery.data ?? []).map((row) => [row.provider, row.status, row.lodge_id, formatDate(row.created_at)])} />}
-    {section === 'notifications' && <>
-      <Panel title="Publish platform announcement">
-        <form className="form-grid" onSubmit={(event) => void createAnnouncement(event)}>
-          <label>Title<input name="title" required maxLength={200} /></label>
-          <label>Audience<select name="audience"><option value="ALL">All users</option><option value="LODGE_OWNER">Lodge owners</option><option value="RECEPTIONIST">Receptionists</option><option value="COUNCIL_OFFICER">Council officers</option><option value="TRA_OFFICER">TRA officers</option></select></label>
-          <label className="wide-field">Message<textarea name="body" required maxLength={5000} /></label>
-          <label>Audit reason<input name="reason" required minLength={3} /></label>
-          <button className="primary" type="submit" disabled={announcementBusy}>{announcementBusy ? 'Publishing…' : 'Publish announcement'}</button>
-        </form>
-      </Panel>
-      <DataTable title="Published announcements" error={announcementsQuery.error ? getSupabaseError(announcementsQuery.error) : null} pending={announcementsQuery.isPending} columns={['Title', 'Audience', 'Active', 'Starts', 'Ends']} rows={(announcementsQuery.data ?? []).map((row) => [row.title, row.audience, String(row.active), formatDate(row.starts_at), formatDate(row.ends_at)])} />
-    </>}
+    {section === 'notifications' && <NotificationsPage
+      announcements={announcementsQuery.data as AnnouncementRow[] | undefined}
+      pending={announcementsQuery.isPending}
+      error={announcementsQuery.error ? getSupabaseError(announcementsQuery.error) : null}
+      busy={announcementBusy}
+      onPublish={createAnnouncement}
+    />}
     {section === 'audit-logs' && <DataTable title="Immutable administrative activity" error={auditQuery.error ? getSupabaseError(auditQuery.error) : null} pending={auditQuery.isPending} columns={['Time', 'Actor', 'Action', 'Target', 'Reason']} rows={(auditQuery.data ?? []).map((row) => [formatDate(row.created_at), <span title={row.actor_id}>{shortId(row.actor_id)}</span>, humanize(row.action), targetLabel(row.target_type, row.target_id), row.reason])} />}
     {section === 'system-health' && <>
       <div className="kpi-grid">
