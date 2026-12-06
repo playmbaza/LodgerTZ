@@ -788,6 +788,13 @@ function SupabaseCheckInDrawer({ room, onClose, onComplete }: { room: SupabaseRo
       return
     }
     const formData = new FormData(event.currentTarget)
+    const rawPhone = String(formData.get('phone') ?? '').trim().replace(/[\s()-]/g, '')
+    const phone = /^0[67]\d{8}$/.test(rawPhone) ? '+255' + rawPhone.slice(1)
+      : /^255[67]\d{8}$/.test(rawPhone) ? '+' + rawPhone : rawPhone
+    if (!/^\+[1-9]\d{6,14}$/.test(phone)) {
+      setError('Enter a valid mobile number with country code, for example +255754123456.')
+      return
+    }
     const paid = Number(formData.get('amountPaid') || 0)
     if (!Number.isSafeInteger(paid) || paid < 0 || !Number.isInteger(nights) || nights < 1 || nights > 365) {
       setError('Enter a valid integer payment and stay duration.')
@@ -799,7 +806,7 @@ function SupabaseCheckInDrawer({ room, onClose, onComplete }: { room: SupabaseRo
       const { data, error: checkInError } = await supabase.rpc('check_in_with_payment', {
         p_room: room.id,
         p_name: String(formData.get('name') ?? '').trim(),
-        p_phone: String(formData.get('phone') ?? '').trim(),
+        p_phone: phone,
         p_id_type: String(formData.get('idType') ?? ''),
         p_id_number: String(formData.get('idNumber') ?? '').trim(),
         p_residence: String(formData.get('residence') ?? ''),
