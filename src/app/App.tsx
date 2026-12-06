@@ -382,7 +382,7 @@ function PortalPage() {
     enabled: backendMode && role === 'RECEPTIONIST' && stayGuestIds.length > 0,
     queryFn: async () => {
       if (!supabase) throw new Error('Supabase is not configured.')
-      const { data, error } = await supabase.from('guests').select('id,full_name,nationality').in('id', stayGuestIds)
+      const { data, error } = await supabase.from('guests').select('id,full_name,nationality,residence').in('id', stayGuestIds)
       if (error) throw error
       return data
     }
@@ -506,7 +506,7 @@ function PortalPage() {
         {dbStaysQuery.isPending ? <SkeletonTable columns={7} /> : <div className="table-wrap"><table><thead><tr><th>Guest</th><th>Room ID</th><th>Nights</th><th>Payment method</th><th>Booked value</th><th>Paid</th><th>Status</th></tr></thead><tbody>{(dbStaysQuery.data ?? []).map((stay) => {
           const guest = guestNames.get(stay.guest_id)
           const payment = paymentsByStay.get(stay.id)
-          return <tr key={stay.id}><td><b>{role === 'RECEPTIONIST' ? guest?.full_name ?? 'Guest record' : 'Guest identity restricted'}</b>{role === 'RECEPTIONIST' && guest?.nationality && <small>{guest.nationality}</small>}</td><td><span title={stay.room_id}>{shortId(stay.room_id)}</span></td><td>{stay.nights}</td><td>{payment?.methods.size ? [...payment.methods].join(', ') : 'Not paid'}</td><td>{formatTZS(Number(stay.rate) * Number(stay.nights) * 100)}</td><td>{formatTZS((payment?.amount ?? 0) * 100)}</td><td><span className={stay.check_out ? 'status needs-cleaning' : 'status occupied'}>{stay.check_out ? 'Checked out' : 'Active'}</span></td></tr>
+          return <tr key={stay.id}><td><b>{role === 'RECEPTIONIST' ? guest?.full_name ?? 'Guest record' : 'Guest identity restricted'}</b>{role === 'RECEPTIONIST' && (guest?.nationality || guest?.residence) && <small>{[guest.nationality && `Citizenship: ${guest.nationality}`, guest.residence && `Residence: ${guest.residence}`].filter(Boolean).join(' · ')}</small>}</td><td><span title={stay.room_id}>{shortId(stay.room_id)}</span></td><td>{stay.nights}</td><td>{payment?.methods.size ? [...payment.methods].join(', ') : 'Not paid'}</td><td>{formatTZS(Number(stay.rate) * Number(stay.nights) * 100)}</td><td>{formatTZS((payment?.amount ?? 0) * 100)}</td><td><span className={stay.check_out ? 'status needs-cleaning' : 'status occupied'}>{stay.check_out ? 'Checked out' : 'Active'}</span></td></tr>
         })}</tbody></table></div>}
       </article>
     }
