@@ -10,6 +10,8 @@ import { SubmitButton, TextField } from '../components/FormField'
 import { Kpi } from '../components/Kpi'
 import { EmptyState } from '../components/EmptyState'
 import { StatusPill } from '../components/StatusPill'
+import { Drawer } from '../components/Drawer'
+import { Search } from 'lucide-react'
 import { SettingEditor } from '../components/SettingEditor'
 import { humanize, shortId, targetLabel, formatSettingValue, settingKind } from '../lib/format'
 import { SkeletonKpiRow, SkeletonTable } from '../components/Skeleton'
@@ -63,6 +65,13 @@ type Json = string | number | boolean | null | { [key: string]: Json | undefined
 
 function formatDate(value: string | null) {
   return value ? new Date(value).toLocaleString() : '—'
+}
+
+function initialsOf(name: string | null | undefined, email: string | null | undefined) {
+  const source = (name ?? email ?? '?').trim()
+  const parts = source.split(/\s+/).filter(Boolean)
+  const letters = parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : source.slice(0, 2)
+  return letters.toUpperCase()
 }
 
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
@@ -856,8 +865,15 @@ export function SystemAdminPortal() {
 
     {section === 'dashboard' && <AdminDashboard data={dashboardQuery.data} error={dashboardQuery.error ? getSupabaseError(dashboardQuery.error) : null} loading={dashboardQuery.isPending} />}
 
-    {section === 'users' && <Panel title="Account directory">
-      <details className="panel"><summary>Invite a staff or government account</summary>
+    {section === 'users' && <Panel title="Accounts">
+      <div className="users-toolbar">
+        <label className="search-box">
+          <Search size={16} aria-hidden="true" />
+          <span className="sr-only">Search by email</span>
+          <input className="search-input" type="search" value={userSearch} onChange={(event) => { setUserSearch(event.target.value); setUserPage(0) }} placeholder="Search by email" />
+        </label>
+      </div>
+      <details className="invite-panel"><summary>Invite a staff or government account</summary>
         <form onSubmit={(event) => void inviteUser(event)}>
           <div className="form-grid">
             <label>Email<input name="email" type="email" required maxLength={254} /></label>
@@ -911,32 +927,57 @@ export function SystemAdminPortal() {
           <button className="primary" type="submit" disabled={settingBusy || provisioningOptionsQuery.isPending}>{settingBusy ? 'Sending…' : 'Send invitation'}</button>
         </form>
       </details>
-      <label>Search by email<input type="search" value={userSearch} onChange={(event) => { setUserSearch(event.target.value); setUserPage(0) }} placeholder="name@example.com" /></label>
       {profilesQuery.error && <ErrorMessage>{getSupabaseError(profilesQuery.error)}</ErrorMessage>}
-      {profilesQuery.isPending ? <SkeletonTable columns={7} /> : <div className="table-wrap"><table><thead><tr><th>Name / email</th><th>Role</th><th>Institution / jurisdiction / lodge</th><th>Status</th><th>Created</th><th>Last sign-in</th><th>Action</th></tr></thead><tbody>
-        {(profilesQuery.data?.rows ?? []).map((profile) => <tr key={profile.user_id}>
-          <td><b>{profile.full_name ?? 'Name not recorded'}</b><small>{profile.email ?? 'Email not recorded'}</small><small>{profile.phone ?? 'Phone not recorded'}</small></td>
-          <td>{humanize(profile.role)}</td>
-          <td>{[profile.region, profile.district, profile.council, profile.ward, profile.lodge_id].filter(Boolean).join(' · ') || '—'}</td>
-          <td><StatusPill value={profile.account_status} /></td>
-          <td>{formatDate(profile.created_at)}</td>
-          <td title="Auth Admin API activity is not exposed to the client">Not available</td>
-          <td>{profile.role !== 'SYSTEM_ADMIN' && (profile.account_status === 'ACTIVE'
-            ? <button className="secondary" type="button" onClick={() => { setUserAction({ id: profile.user_id, name: profile.full_name ?? profile.email ?? profile.user_id, status: 'SUSPENDED' }); setUserConfirmed(false) }}>Suspend</button>
-            : ['SUSPENDED', 'DISABLED'].includes(profile.account_status)
-              ? <button className="secondary" type="button" onClick={() => { setUserAction({ id: profile.user_id, name: profile.full_name ?? profile.email ?? profile.user_id, status: 'ACTIVE' }); setUserConfirmed(false) }}>Restore</button>
-              : '—')}</td>
-        </tr>)}
-      </tbody></table></div>}
-      {userAction && <form className="panel" onSubmit={(event) => void changeUserStatus(event)}>
-        <h3>Confirm {userAction.status.toLowerCase()} for {userAction.name}</h3>
-        <label>Audit reason<textarea value={userReason} onChange={(event) => setUserReason(event.target.value)} minLength={3} maxLength={500} required /></label>
-        <label className="checkbox"><input type="checkbox" checked={userConfirmed} onChange={(event) => setUserConfirmed(event.target.checked)} /> I confirm this account status change.</label>
-        <button className="primary" type="submit" disabled={settingBusy || !userConfirmed || userReason.trim().length < 3}>{settingBusy ? 'Saving…' : 'Confirm change'}</button>
-        <button className="secondary" type="button" onClick={() => setUserAction(null)}>Cancel</button>
-      </form>}
-      <div className="panel-head"><span>{profilesQuery.data?.count ?? 0} accounts</span><div><button className="secondary" type="button" disabled={userPage === 0} onClick={() => setUserPage((page) => page - 1)}>Previous</button><button className="secondary" type="button" disabled={(userPage + 1) * 25 >= (profilesQuery.data?.count ?? 0)} onClick={() => setUserPage((page) => page + 1)}>Next</button></div></div>
-      <p>Invitations, password resets, and session changes are handled by the server.</p>
+      {profilesQuery.isPending ? <SkeletonTable columns={6} /> : (profilesQuery.data?.rows ?? []).length === 0
+        ? <EmptyState title={userSearch.trim() ? 'No accounts match that email' : 'No accounts yet'} description={userSearch.trim() ? 'Check the spelling or clear the search.' : 'Accounts appear here once people are invited or join.'} />
+        : <div className="table-wrap"><table>
+          <thead><tr><th>Person</th><th>Role</th><th>Scope</th><th>Status</th><th>Created</th><th>Action</th></tr></thead>
+          <tbody>
+            {(profilesQuery.data?.rows ?? []).map((profile) => {
+              const name = profile.full_name ?? profile.email ?? 'Unnamed account'
+              const scope = [profile.region, profile.district, profile.council, profile.ward].filter(Boolean).join(' · ')
+              return <tr key={profile.user_id}>
+                <td><div className="person-cell">
+                  <span className="avatar" aria-hidden="true">{initialsOf(profile.full_name, profile.email)}</span>
+                  <div className="person-meta">
+                    <b>{name}</b>
+                    <small>{profile.email ?? 'No email on file'}{profile.email_verified === false ? ' · not verified' : ''}</small>
+                  </div>
+                </div></td>
+                <td>{humanize(profile.role)}</td>
+                <td>{scope || (profile.lodge_id ? <span title={profile.lodge_id}>Lodge {shortId(profile.lodge_id)}</span> : '—')}</td>
+                <td><StatusPill value={profile.account_status} /></td>
+                <td>{formatDate(profile.created_at)}</td>
+                <td>{profile.role !== 'SYSTEM_ADMIN' && (profile.account_status === 'ACTIVE'
+                  ? <button className="secondary" type="button" onClick={() => { setUserAction({ id: profile.user_id, name, status: 'SUSPENDED' }); setUserConfirmed(false) }}>Suspend</button>
+                  : ['SUSPENDED', 'DISABLED'].includes(profile.account_status)
+                    ? <button className="secondary" type="button" onClick={() => { setUserAction({ id: profile.user_id, name, status: 'ACTIVE' }); setUserConfirmed(false) }}>Restore</button>
+                    : '—')}</td>
+              </tr>
+            })}
+          </tbody>
+        </table></div>}
+      <div className="pager">
+        <span>{(profilesQuery.data?.count ?? 0) === 0 ? 'No accounts' : `Showing ${userPage * 25 + 1}–${Math.min((userPage + 1) * 25, profilesQuery.data?.count ?? 0)} of ${profilesQuery.data?.count ?? 0}`}</span>
+        <div>
+          <button className="secondary" type="button" disabled={userPage === 0} onClick={() => setUserPage((page) => page - 1)}>Previous</button>
+          <button className="secondary" type="button" disabled={(userPage + 1) * 25 >= (profilesQuery.data?.count ?? 0)} onClick={() => setUserPage((page) => page + 1)}>Next</button>
+        </div>
+      </div>
+      {userAction && <Drawer
+        eyebrow={userAction.name}
+        title={userAction.status === 'SUSPENDED' ? 'Suspend account' : 'Restore account'}
+        onClose={() => setUserAction(null)}
+        footer={<>
+          <button type="button" className="secondary" onClick={() => setUserAction(null)}>Cancel</button>
+          <SubmitButton busy={settingBusy} form="user-status-form" disabled={!userConfirmed || userReason.trim().length < 3} className="primary" idle={userAction.status === 'SUSPENDED' ? 'Suspend account' : 'Restore account'} pending="Saving…" />
+        </>}
+      >
+        <form id="user-status-form" className="form-stack" onSubmit={(event) => void changeUserStatus(event)} noValidate>
+          <label>Reason for change<textarea value={userReason} onChange={(event) => setUserReason(event.target.value)} minLength={3} maxLength={500} required placeholder="e.g. Requested by the lodge owner" /></label>
+          <label className="checkbox"><input type="checkbox" checked={userConfirmed} onChange={(event) => setUserConfirmed(event.target.checked)} /> I confirm this change.</label>
+        </form>
+      </Drawer>}
     </Panel>}
 
     {section === 'approvals' && <Panel title="Owner verification applications">

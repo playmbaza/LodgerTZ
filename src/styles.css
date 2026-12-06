@@ -256,3 +256,24 @@ code{font-family:var(--font-mono);font-size:12px;color:var(--text-muted)}
   .panel{padding:14px}
   .section-heading{align-items:end}
 }
+
+/* ---------- Admin: accounts ---------- */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.users-toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.search-box{position:relative;display:flex;align-items:center;flex:1;max-width:360px;min-width:220px;margin:0}
+.search-box>svg{position:absolute;left:12px;color:var(--text-muted);pointer-events:none}
+.search-box .search-input{padding-left:36px;width:100%}
+.invite-panel{margin-bottom:16px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface)}
+.invite-panel summary{padding:14px 18px;cursor:pointer;font-size:14px;font-weight:500;list-style:none}
+.invite-panel summary::-webkit-details-marker{display:none}
+.invite-panel[open] summary{border-bottom:1px solid var(--border)}
+.invite-panel form{padding:18px}
+.person-cell{display:flex;align-items:center;gap:12px;min-width:0}
+.avatar{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:50%;background:var(--accent-soft);color:var(--accent-strong);font-size:12px;font-weight:600}
+.person-meta{display:grid;gap:2px;min-width:0}
+.person-meta b{font-weight:500}
+.person-meta small{color:var(--text-muted);font-size:12px}
+.pager{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-top:12px;font-size:13px;color:var(--text-muted)}
+.pager>div{display:flex;gap:8px}
+
+.form-stack{display:grid;gap:16px}
