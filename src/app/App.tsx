@@ -436,7 +436,7 @@ function PortalPage() {
     const loadError = dbRoomsQuery.error ?? dbStaysQuery.error
     const selectedDbRoom = remoteRooms.find((room) => room.id === selectedRoom)
     const setRemoteRoomAction = async (room: typeof remoteRooms[number], stay?: typeof remoteStays[number]) => {
-      if (!supabase) return
+      if (!supabase || loadError || dbStaysQuery.isPending) return
       setOperationError(null)
       const result = stay
         ? await supabase.rpc('check_out', { p_stay: stay.id })
@@ -466,7 +466,7 @@ function PortalPage() {
       {operationError && <p className="form-error" role="alert">{operationError}</p>}
       {dbRoomsQuery.isPending ? <SkeletonRoomGrid /> : <div className="room-grid">{remoteRooms.map((room) => {
         const stay = remoteStays.find((item) => item.room_id === room.id && !item.check_out)
-        return <article className="room-card" key={room.id}><div className="room-card-head"><span>{room.number}</span><StatusPill value={room.status} /></div><p>{room.room_type}</p><strong>{formatTZS(Number(room.rate) * 100)}</strong><small>per night</small><button disabled={dbStaysQuery.isPending} onClick={() => void setRemoteRoomAction(room, stay)}>{stay ? 'Check out' : room.status === 'Needs Cleaning' ? 'Mark clean' : room.status === 'Available' ? 'Check in' : 'Unavailable'}</button></article>
+        return <article className="room-card" key={room.id}><div className="room-card-head"><span>{room.number}</span><StatusPill value={room.status} /></div><p>{room.room_type}</p><strong>{formatTZS(Number(room.rate) * 100)}</strong><small>per night</small><button disabled={dbStaysQuery.isPending || Boolean(loadError) || (!stay && room.status !== 'Needs Cleaning' && room.status !== 'Available')} onClick={() => void setRemoteRoomAction(room, stay)}>{stay ? 'Check out' : room.status === 'Needs Cleaning' ? 'Mark clean' : room.status === 'Available' ? 'Check in' : 'Unavailable'}</button></article>
       })}</div>}
       {selectedDbRoom && <SupabaseCheckInDrawer room={selectedDbRoom} onClose={() => setSelectedRoom(null)} onComplete={async () => {
         setSelectedRoom(null)
