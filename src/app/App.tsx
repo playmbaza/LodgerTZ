@@ -9,6 +9,7 @@ import type { Database } from '../types/database'
 import { formatTZS } from '../lib/money'
 import { fetchAuthProfile, getSupabaseError, isSupabaseConfigured, supabase } from '../lib/supabase'
 import { SystemAdminPortal } from './SystemAdminPortal'
+import { ShellSkeleton } from '../components/Skeleton'
 import { OwnerOnboardingPage, OwnerRegistrationRequestPage, OwnerStaffPage, SetPasswordPage } from './OwnerRegistration'
 
 const roleLinks: Record<Role, { label: string; to: string; icon: typeof LayoutDashboard }[]> = {
@@ -161,7 +162,7 @@ function ProtectedLayout({ allowed }: { allowed: Role[] }) {
   useEffect(() => {
     document.documentElement.className = dark ? 'dark' : ''
   }, [dark])
-  if (isSupabaseConfigured && !authReady) return <main className="loading-page">Checking your secure session…</main>
+  if (isSupabaseConfigured && !authReady) return <ShellSkeleton />
   if (!role) return <Navigate to="/login" replace />
   if (!allowed.includes(role)) return <Navigate to="/unauthorized" replace />
   if (role === 'LODGE_OWNER' && accountStatus && accountStatus !== 'ACTIVE' &&
