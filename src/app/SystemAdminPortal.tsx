@@ -21,6 +21,7 @@ import { PermissionsPage } from './admin/PermissionsPage'
 import { NotificationsPage, type AnnouncementRow } from './admin/NotificationsPage'
 import { IntegrationsPage, type IntegrationEventRow } from './admin/IntegrationsPage'
 import { AuditLogsPage, type AuditRow } from './admin/AuditLogsPage'
+import { SystemHealthPage, type HealthEventRow } from './admin/SystemHealthPage'
 import { SettingEditor } from '../components/SettingEditor'
 import { humanize, shortId, targetLabel, formatSettingValue, settingKind } from '../lib/format'
 import { SkeletonKpiRow, SkeletonTable } from '../components/Skeleton'
@@ -1080,14 +1081,12 @@ export function SystemAdminPortal() {
       pending={auditQuery.isPending}
       error={auditQuery.error ? getSupabaseError(auditQuery.error) : null}
     />}
-    {section === 'system-health' && <>
-      <div className="kpi-grid">
-        <Kpi label="Database health" value={dashboardQuery.data?.database_health ?? 'Unknown'} />
-        <Kpi label="Edge Function health" value={dashboardQuery.data?.edge_function_health.length ? 'Reported' : 'Unknown — no recent heartbeat'} />
-        <Kpi label="Latest health events" value={String(healthQuery.data?.length ?? 0)} />
-      </div>
-      <DataTable title="Health telemetry" error={healthQuery.error ? getSupabaseError(healthQuery.error) : dashboardQuery.error ? getSupabaseError(dashboardQuery.error) : null} pending={healthQuery.isPending || dashboardQuery.isPending} columns={['Time', 'Component', 'Name', 'Status', 'Details']} rows={(healthQuery.data ?? []).map((row) => [formatDate(row.checked_at), row.component, row.component_name, row.status, JSON.stringify(row.details)])} />
-    </>}
+    {section === 'system-health' && <SystemHealthPage
+      summary={dashboardQuery.data ? { database_health: dashboardQuery.data.database_health, edge_function_health: dashboardQuery.data.edge_function_health } : undefined}
+      events={healthQuery.data as HealthEventRow[] | undefined}
+      pending={healthQuery.isPending || dashboardQuery.isPending}
+      error={healthQuery.error ? getSupabaseError(healthQuery.error) : dashboardQuery.error ? getSupabaseError(dashboardQuery.error) : null}
+    />}
   </section>
 }
 
