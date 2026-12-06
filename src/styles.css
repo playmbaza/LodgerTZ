@@ -326,3 +326,8 @@ code{font-family:var(--font-mono);font-size:12px;color:var(--text-muted)}
 .setting-head b{font-weight:500;font-size:14px}
 .setting-head small{color:var(--text-muted);font-size:12px;overflow-wrap:anywhere}
 .setting-value{font-size:14px;font-weight:500;overflow-wrap:anywhere;text-align:right}
+
+/* ---------- Portals: not-yet-connected pages ---------- */
+.soon-tag{margin-left:auto;padding:1px 7px;border-radius:999px;background:var(--neutral-bg);color:var(--neutral-fg);font-size:10px;font-weight:600;font-style:normal;text-transform:uppercase;letter-spacing:.06em}
+.coming-soon{max-width:560px;display:grid;gap:8px}
+.coming-soon .panel-title{margin:0}
