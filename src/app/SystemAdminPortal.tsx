@@ -22,8 +22,8 @@ import { NotificationsPage, type AnnouncementRow } from './admin/NotificationsPa
 import { IntegrationsPage, type IntegrationEventRow } from './admin/IntegrationsPage'
 import { AuditLogsPage, type AuditRow } from './admin/AuditLogsPage'
 import { SystemHealthPage, type HealthEventRow } from './admin/SystemHealthPage'
-import { SettingEditor } from '../components/SettingEditor'
-import { humanize, shortId, targetLabel, formatSettingValue, settingKind } from '../lib/format'
+import { SettingsPage, type SettingRow, type FlagRow } from './admin/SettingsPage'
+import { humanize, shortId, targetLabel } from '../lib/format'
 import { SkeletonKpiRow, SkeletonTable } from '../components/Skeleton'
 
 const adminSections = [
@@ -801,18 +801,8 @@ export function SystemAdminPortal() {
     }
   }
 
-  const updateFlag = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!supabase) return
-    const values = new FormData(event.currentTarget)
-    const key = String(values.get('key') ?? '')
-    const description = String(values.get('description') ?? '')
-    const reason = String(values.get('reason') ?? '').trim()
-    const enabled = values.get('enabled') === 'on'
-    if (!reason) {
-      setSettingError('Enter an audit reason for this feature flag change.')
-      return
-    }
+  const updateFlag = async (key: string, description: string, enabled: boolean, reason: string): Promise<boolean> => {
+    if (!supabase) return false
     setSettingBusy(true)
     setSettingError(null)
     try {
@@ -824,8 +814,10 @@ export function SystemAdminPortal() {
       })
       if (error) throw error
       await invalidateAdmin()
+      return true
     } catch (requestError) {
       setSettingError(getSupabaseError(requestError))
+      return false
     } finally {
       setSettingBusy(false)
     }
@@ -1045,24 +1037,16 @@ export function SystemAdminPortal() {
       onSetActive={setJurisdictionActive}
     />}
 
-    {(section === 'settings' || section === 'app-management') && <>
-      <Panel title="Application settings">
-        {settingError && <ErrorMessage>{settingError}</ErrorMessage>}
-        {settingsQuery.error && <ErrorMessage>{getSupabaseError(settingsQuery.error)}</ErrorMessage>}
-        {settingsQuery.isPending ? <SkeletonTable columns={3} /> : <div className="table-wrap"><table><thead><tr><th>Setting</th><th>Current</th><th>Change</th></tr></thead><tbody>
-          {(settingsQuery.data?.settings ?? []).map((setting) => <tr key={setting.setting_key}>
-            <td><b>{humanize(setting.setting_key)}</b><small><code>{setting.setting_key}</code></small></td>
-            <td>{settingKind(setting.setting_value) === 'boolean' ? <StatusPill value={Boolean(setting.setting_value)} /> : formatSettingValue(setting.setting_value)}</td>
-            <td><SettingEditor settingKey={setting.setting_key} value={setting.setting_value} busy={settingBusy} onSave={saveSetting} /></td>
-          </tr>)}
-        </tbody></table></div>}
-      </Panel>
-      {section === 'app-management' && <Panel title="Feature flags">
-        <div className="table-wrap"><table><thead><tr><th>Feature</th><th>Description</th><th>Enabled</th><th>Audit reason</th><th></th></tr></thead><tbody>
-          {(settingsQuery.data?.flags ?? []).map((flag) => <tr key={flag.flag_key}><td><b>{humanize(flag.flag_key)}</b><small><code>{flag.flag_key}</code></small></td><td>{flag.description}</td><td><form onSubmit={(event) => void updateFlag(event)}><input type="hidden" name="key" value={flag.flag_key} /><input type="hidden" name="description" value={flag.description} /><label className="checkbox"><input name="enabled" type="checkbox" defaultChecked={flag.enabled} />Enabled</label><label>Reason<input name="reason" required minLength={3} /></label><button className="secondary" type="submit" disabled={settingBusy}>Update</button></form></td><td>{formatDate(flag.updated_at)}</td><td></td></tr>)}
-        </tbody></table></div>
-      </Panel>}
-    </>}
+    {(section === 'settings' || section === 'app-management') && <SettingsPage
+      settings={settingsQuery.data?.settings as SettingRow[] | undefined}
+      flags={settingsQuery.data?.flags as FlagRow[] | undefined}
+      showFlags={section === 'app-management'}
+      pending={settingsQuery.isPending}
+      error={settingsQuery.error ? getSupabaseError(settingsQuery.error) : null}
+      busy={settingBusy}
+      onSaveSetting={saveSetting}
+      onSaveFlag={updateFlag}
+    />}
 
     {section === 'integrations' && <IntegrationsPage
       events={integrationsQuery.data as IntegrationEventRow[] | undefined}
