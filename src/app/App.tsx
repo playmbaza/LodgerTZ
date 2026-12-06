@@ -95,7 +95,12 @@ function LoginPage() {
       return
     }
     const form = new FormData(event.currentTarget)
-    const loginId = String(form.get('identifier') ?? '').trim()
+    const rawIdentifier = String(form.get('identifier') ?? '').trim()
+    const compactPhone = rawIdentifier.replace(/[\s()-]/g, '')
+    const loginId = rawIdentifier.includes('@') ? rawIdentifier
+      : /^0[67]\d{8}$/.test(compactPhone) ? '+255' + compactPhone.slice(1)
+      : /^255[67]\d{8}$/.test(compactPhone) ? '+' + compactPhone
+      : compactPhone
     const password = String(form.get('password') ?? '')
     const nextErrors = {
       identifier: loginId ? undefined : 'Enter your email or phone number.',
