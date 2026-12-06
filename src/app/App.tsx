@@ -1,6 +1,6 @@
 import { CountryField } from '../components/CountryField'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BarChart3, BedDouble, Building2, ClipboardCheck, DollarSign, FileText, Globe2, LayoutDashboard, LogOut, Menu, Moon, ReceiptText, Search, ShieldAlert, Sun, Users, WalletCards, X } from 'lucide-react'
@@ -9,9 +9,8 @@ import type { Role } from '../types'
 import type { Database } from '../types/database'
 import { formatTZS } from '../lib/money'
 import { fetchAuthProfile, getSupabaseError, isSupabaseConfigured, supabase } from '../lib/supabase'
-import { SystemAdminPortal } from './SystemAdminPortal'
 import { ComingSoon } from '../components/ComingSoon'
-import { LodgeDirectory, type DirectoryLodge } from './portal/LodgeDirectory'
+import type { DirectoryLodge } from './portal/LodgeDirectory'
 import { StatusPill } from '../components/StatusPill'
 import { shortId } from '../lib/format'
 import { ShellSkeleton, SkeletonCard, SkeletonRoomGrid, SkeletonTable } from '../components/Skeleton'
@@ -19,7 +18,15 @@ import { Kpi } from '../components/Kpi'
 import { AuthLayout } from '../components/AuthLayout'
 import { PasswordField, SelectField, SubmitButton, TextField } from '../components/FormField'
 import { Drawer } from '../components/Drawer'
-import { OwnerOnboardingPage, OwnerStaffPage, SetPasswordPage } from './OwnerRegistration'
+
+// Role portals are loaded on demand so the login and registration shell stays small.
+// Keep every portal behind this boundary; eager imports here push recharts-scale
+// dependencies back into the startup bundle.
+const SystemAdminPortal = lazy(() => import('./SystemAdminPortal').then((module) => ({ default: module.SystemAdminPortal })))
+const LodgeDirectory = lazy(() => import('./portal/LodgeDirectory').then((module) => ({ default: module.LodgeDirectory })))
+const OwnerOnboardingPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.OwnerOnboardingPage })))
+const OwnerStaffPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.OwnerStaffPage })))
+const SetPasswordPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.SetPasswordPage })))
 
 const roleLinks: Record<Role, { label: string; to: string; icon: typeof LayoutDashboard }[]> = {
   SYSTEM_ADMIN: [
@@ -865,18 +872,20 @@ function UnauthorizedPage() {
 export default function App() {
   return <>
     <AuthSync />
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<Navigate to="/login" replace />} />
-      <Route path="/set-password" element={<SetPasswordPage />} />
-      <Route path="/registration-status" element={<ProtectedLayout allowed={['LODGE_OWNER']} />} />
-      <Route path="/unauthorized" element={<UnauthorizedPage />} />
-      <Route path="/admin/*" element={<ProtectedLayout allowed={['SYSTEM_ADMIN']} />} />
-      <Route path="/reception/*" element={<ProtectedLayout allowed={['RECEPTIONIST']} />} />
-      <Route path="/owner/*" element={<ProtectedLayout allowed={['LODGE_OWNER']} />} />
-      <Route path="/council/*" element={<ProtectedLayout allowed={['COUNCIL_OFFICER']} />} />
-      <Route path="/tra/*" element={<ProtectedLayout allowed={['TRA_OFFICER']} />} />
-      <Route path="*" element={<Navigate to="/login" replace />} />
-    </Routes>
+    <Suspense fallback={<ShellSkeleton />}>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<Navigate to="/login" replace />} />
+        <Route path="/set-password" element={<SetPasswordPage />} />
+        <Route path="/registration-status" element={<ProtectedLayout allowed={['LODGE_OWNER']} />} />
+        <Route path="/unauthorized" element={<UnauthorizedPage />} />
+        <Route path="/admin/*" element={<ProtectedLayout allowed={['SYSTEM_ADMIN']} />} />
+        <Route path="/reception/*" element={<ProtectedLayout allowed={['RECEPTIONIST']} />} />
+        <Route path="/owner/*" element={<ProtectedLayout allowed={['LODGE_OWNER']} />} />
+        <Route path="/council/*" element={<ProtectedLayout allowed={['COUNCIL_OFFICER']} />} />
+        <Route path="/tra/*" element={<ProtectedLayout allowed={['TRA_OFFICER']} />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    </Suspense>
   </>
 }

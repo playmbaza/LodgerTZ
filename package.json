@@ -11,6 +11,7 @@
     "typecheck": "tsc -b --pretty false",
     "test": "vitest run tests/unit",
     "test:db": "vitest run tests/db",
+    "audit:rls": "python3 scripts/audit_rls.py",
     "test:e2e": "playwright test",
     "bootstrap:system-admin": "node scripts/bootstrap-system-admin.mjs",
     "preview": "vite preview"
