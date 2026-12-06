@@ -13,6 +13,7 @@ import { StatusPill } from '../components/StatusPill'
 import { Drawer } from '../components/Drawer'
 import { Search } from 'lucide-react'
 import { LodgesPage } from './admin/LodgesPage'
+import { ApprovalsPage, type ApplicationRow, type DocumentRow } from './admin/ApprovalsPage'
 import { SettingEditor } from '../components/SettingEditor'
 import { humanize, shortId, targetLabel, formatSettingValue, settingKind } from '../lib/format'
 import { SkeletonKpiRow, SkeletonTable } from '../components/Skeleton'
@@ -248,10 +249,6 @@ export function SystemAdminPortal() {
   const [userAction, setUserAction] = useState<{ id: string; name: string; status: string } | null>(null)
   const [userReason, setUserReason] = useState('')
   const [userConfirmed, setUserConfirmed] = useState(false)
-  const [selectedApplication, setSelectedApplication] = useState<string | null>(null)
-  const [applicationDecision, setApplicationDecision] = useState<'APPROVE' | 'REJECT' | 'NEEDS_CORRECTION' | null>(null)
-  const [applicationReason, setApplicationReason] = useState('')
-  const [applicationConfirmed, setApplicationConfirmed] = useState(false)
   const [settingError, setSettingError] = useState<string | null>(null)
   const [settingBusy, setSettingBusy] = useState(false)
   const [announcementBusy, setAnnouncementBusy] = useState(false)
@@ -728,34 +725,36 @@ export function SystemAdminPortal() {
     }
   }
 
-  const decideApplication = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!supabase || !selectedApplication || !applicationDecision || !applicationReason.trim() || !applicationConfirmed) return
+  const decideApplication = async (applicationId: string, decision: 'APPROVE' | 'REJECT' | 'NEEDS_CORRECTION', reason: string): Promise<boolean> => {
+    if (!supabase) return false
     setSettingBusy(true)
     setSettingError(null)
     try {
       const { error } = await supabase.rpc('review_owner_application', {
-        p_application_id: selectedApplication,
-        p_decision: applicationDecision,
-        p_reason: applicationReason.trim()
+        p_application_id: applicationId,
+        p_decision: decision,
+        p_reason: reason
       })
       if (error) throw error
-      setSelectedApplication(null)
-      setApplicationDecision(null)
-      setApplicationReason('')
-      setApplicationConfirmed(false)
       await invalidateAdmin()
+      return true
     } catch (requestError) {
       setSettingError(getSupabaseError(requestError))
+      return false
     } finally {
       setSettingBusy(false)
     }
   }
 
-  const reviewDocument = async (documentId: string, status: 'VERIFIED' | 'REJECTED') => {
+  const openDocument = async (objectName: string) => {
     if (!supabase) return
-    const reason = window.prompt(`Audit reason for ${status.toLowerCase()} decision:`)?.trim()
-    if (!reason) return
+    const { data, error } = await supabase.storage.from('owner-registration-documents').createSignedUrl(objectName, 60)
+    if (error) setSettingError(getSupabaseError(error))
+    else window.open(data.signedUrl, '_blank', 'noopener,noreferrer')
+  }
+
+  const reviewDocument = async (documentId: string, status: 'VERIFIED' | 'REJECTED', reason: string): Promise<boolean> => {
+    if (!supabase) return false
     setSettingBusy(true)
     setSettingError(null)
     try {
@@ -767,8 +766,10 @@ export function SystemAdminPortal() {
       if (error) throw error
       await queryClient.invalidateQueries({ queryKey: ['admin-business-documents'] })
       await queryClient.invalidateQueries({ queryKey: ['admin-audit-logs'] })
+      return true
     } catch (requestError) {
       setSettingError(getSupabaseError(requestError))
+      return false
     } finally {
       setSettingBusy(false)
     }
@@ -981,35 +982,16 @@ export function SystemAdminPortal() {
       </Drawer>}
     </Panel>}
 
-    {section === 'approvals' && <Panel title="Owner verification applications">
-      {applicationsQuery.error && <ErrorMessage>{getSupabaseError(applicationsQuery.error)}</ErrorMessage>}
-      {applicationsQuery.isPending ? <SkeletonTable columns={4} /> : (applicationsQuery.data ?? []).length === 0 ? <EmptyState title="No pending applications" /> : (applicationsQuery.data ?? []).map((application) => {
-        const docs = (documentsQuery.data ?? []).filter((document) => document.application_id === application.id)
-        const isSelected = selectedApplication === application.id
-        return <article className="panel" key={application.id}>
-          <h3>{application.lodge_name} · {application.status}</h3>
-          <p>{application.owner_name} · {application.email} · {application.phone}</p>
-          <p>{[application.region, application.district, application.council, application.ward, application.street].filter(Boolean).join(' · ')}</p>
-          <p>TIN: {application.tin} · License: {application.license_no}</p>
-          <p>Submitted: {formatDate(application.submitted_at)}{application.review_reason ? ` · Review: ${application.review_reason}` : ''}</p>
-          <div className="table-wrap"><table><thead><tr><th>Document</th><th>Status</th><th>Access</th><th>Review</th></tr></thead><tbody>
-            {docs.map((document) => <tr key={document.id}><td>{document.document_kind}</td><td>{document.verification_status}</td><td><button className="secondary" type="button" onClick={async () => {
-              if (!supabase) return
-              const { data, error } = await supabase.storage.from('owner-registration-documents').createSignedUrl(document.object_name, 60)
-              if (error) setSettingError(getSupabaseError(error))
-              else window.open(data.signedUrl, '_blank', 'noopener,noreferrer')
-            }}>Open securely</button></td><td>{document.verification_status === 'PENDING' && <><button className="secondary" type="button" disabled={settingBusy} onClick={() => void reviewDocument(document.id, 'VERIFIED')}>Verify</button><button className="secondary" type="button" disabled={settingBusy} onClick={() => void reviewDocument(document.id, 'REJECTED')}>Reject</button></>}</td></tr>)}
-          </tbody></table></div>
-          <div className="panel-head"><button className="secondary" type="button" onClick={() => { setSelectedApplication(application.id); setApplicationDecision('APPROVE'); setApplicationConfirmed(false) }}>Approve</button><button className="secondary" type="button" onClick={() => { setSelectedApplication(application.id); setApplicationDecision('NEEDS_CORRECTION'); setApplicationConfirmed(false) }}>Request correction</button><button className="secondary" type="button" onClick={() => { setSelectedApplication(application.id); setApplicationDecision('REJECT'); setApplicationConfirmed(false) }}>Reject</button></div>
-          {isSelected && <form onSubmit={(event) => void decideApplication(event)}>
-            <label>Decision reason<textarea value={applicationReason} onChange={(event) => setApplicationReason(event.target.value)} minLength={3} maxLength={500} required /></label>
-            <label className="checkbox"><input type="checkbox" checked={applicationConfirmed} onChange={(event) => setApplicationConfirmed(event.target.checked)} /> I reviewed the application and supporting documents; I confirm this {applicationDecision?.toLowerCase().replace('_', ' ')} decision.</label>
-            <button className="primary" type="submit" disabled={settingBusy || !applicationConfirmed || applicationReason.trim().length < 3}>{settingBusy ? 'Saving…' : 'Confirm decision'}</button>
-            <button className="secondary" type="button" onClick={() => setSelectedApplication(null)}>Cancel</button>
-          </form>}
-        </article>
-      })}
-    </Panel>}
+    {section === 'approvals' && <ApprovalsPage
+      applications={applicationsQuery.data as ApplicationRow[] | undefined}
+      documents={documentsQuery.data as DocumentRow[] | undefined}
+      pending={applicationsQuery.isPending}
+      error={applicationsQuery.error ? getSupabaseError(applicationsQuery.error) : null}
+      busy={settingBusy}
+      onDecide={decideApplication}
+      onReviewDocument={reviewDocument}
+      onOpenDocument={openDocument}
+    />}
 
     {section === 'lodges' && <LodgesPage rows={lodgesQuery.data} pending={lodgesQuery.isPending} error={lodgesQuery.error ? getSupabaseError(lodgesQuery.error) : null} />}
     {section === 'government' && <>
