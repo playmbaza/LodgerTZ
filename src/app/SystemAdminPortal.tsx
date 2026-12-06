@@ -298,7 +298,19 @@ export function SystemAdminPortal() {
         supabase.from('lodges').select('id,name,status,region,district,council,ward,jurisdiction_id').eq('status', 'ACTIVE').order('name'),
         supabase.from('government_institutions').select('id,name,institution_type,verified,active').order('name'),
         supabase.from('tra_offices').select('id,name,region,district,active').order('name'),
-        supabase.from('geographic_jurisdictions').select('id,parent_id,level,name,active').order('name')
+        (async () => {
+          const fetchPage = (offset: number) => supabase!.from('geographic_jurisdictions').select('id,parent_id,level,name,active').order('name').order('id').range(offset, offset + 499)
+          const first = await fetchPage(0)
+          if (first.error) return first
+          const data = [...first.data]
+          for (let offset = 500; data.length === offset; offset += 500) {
+            const page = await fetchPage(offset)
+            if (page.error) return page
+            data.push(...page.data)
+            if (page.data.length < 500) break
+          }
+          return { ...first, data }
+        })()
       ])
       if (lodges.error) throw lodges.error
       if (institutions.error) throw institutions.error
