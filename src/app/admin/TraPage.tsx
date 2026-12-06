@@ -9,7 +9,7 @@ import { shortId } from '../../lib/format'
 
 export type TraOfficeRow = { id: string; name: string; region: string; district: string | null; active: boolean }
 export type TraAssignmentRow = { user_id: string; office_id: string; jurisdiction_id: string | null; employee_number: string | null; job_title: string | null; verified_at: string | null; active: boolean }
-export type RegionOption = { id: string; name: string }
+export type RegionOption = { id: string; name: string; districts?: { id: string; name: string }[] }
 
 function formatDate(value: string | null) {
   return value ? new Date(value).toLocaleDateString() : '—'
@@ -31,6 +31,8 @@ export function TraPage({ offices, officesPending, officesError, assignments, as
   onSetActive: (officeId: string, active: boolean, reason: string) => Promise<boolean>
 }) {
   const rows = useMemo(() => offices ?? [], [offices])
+  const [selectedRegion, setSelectedRegion] = useState('')
+  const [district, setDistrict] = useState('')
   const [pending, setPending] = useState<PendingChange | null>(null)
 
   return <>
@@ -49,12 +51,12 @@ export function TraPage({ offices, officesPending, officesError, assignments, as
         <div className="form-grid">
           <TextField name="name" label="Office name" required minLength={2} maxLength={200} />
           <label>Region
-            <select name="region" required defaultValue="" disabled={regionsPending}>
+            <select name="region" required value={selectedRegion} onChange={event => { setSelectedRegion(event.currentTarget.value); setDistrict('') }} disabled={regionsPending}>
               <option value="" disabled>{regionsPending ? 'Loading regions…' : 'Select region'}</option>
               {regions.map((region) => <option key={region.id} value={region.name}>{region.name}</option>)}
             </select>
           </label>
-          <TextField name="district" label="District (optional)" maxLength={120} />
+          <label>District (optional)<select name="district" value={district} disabled={!selectedRegion || regionsPending} onChange={event => setDistrict(event.currentTarget.value)}><option value="">All districts / region-wide</option>{(regions.find(region => region.name === selectedRegion)?.districts ?? []).map(row => <option key={row.id} value={row.name}>{row.name}</option>)}</select></label>
           <TextField name="reason" label="Reason" required minLength={3} maxLength={500} placeholder="Why this office is being added" />
         </div>
         <div><SubmitButton busy={busy} disabled={regionsPending} className="primary" idle="Create office" pending="Saving…" /></div>
