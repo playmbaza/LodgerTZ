@@ -262,7 +262,7 @@ export function SystemAdminPortal() {
   const [announcementBusy, setAnnouncementBusy] = useState(false)
   const [invitationMessage, setInvitationMessage] = useState<string | null>(null)
   const invitationRequestId = useRef(crypto.randomUUID())
-  const [inviteRole, setInviteRole] = useState<'RECEPTIONIST' | 'COUNCIL_OFFICER' | 'TRA_OFFICER'>('RECEPTIONIST')
+  const [inviteRole, setInviteRole] = useState<'LODGE_OWNER' | 'RECEPTIONIST' | 'COUNCIL_OFFICER' | 'TRA_OFFICER'>('RECEPTIONIST')
 
   const dashboardQuery = useQuery({
     queryKey: ['admin-dashboard'],
@@ -874,19 +874,21 @@ export function SystemAdminPortal() {
           <input className="search-input" type="search" value={userSearch} onChange={(event) => { setUserSearch(event.target.value); setUserPage(0) }} placeholder="Search by email" />
         </label>
       </div>
-      <details className="invite-panel"><summary>Invite a staff or government account</summary>
+      <details className="invite-panel"><summary>Create an account</summary>
         <form onSubmit={(event) => void inviteUser(event)}>
           <div className="form-grid">
             <label>Email<input name="email" type="email" required maxLength={254} /></label>
             <label>Full name<input name="fullName" required minLength={2} maxLength={120} /></label>
             <label>Role<select name="role" value={inviteRole} onChange={(event) => {
               const value = event.currentTarget.value
-              if (value === 'RECEPTIONIST' || value === 'COUNCIL_OFFICER' || value === 'TRA_OFFICER') setInviteRole(value)
+              if (value === 'LODGE_OWNER' || value === 'RECEPTIONIST' || value === 'COUNCIL_OFFICER' || value === 'TRA_OFFICER') setInviteRole(value)
             }}>
+              <option value="LODGE_OWNER">Lodge owner</option>
               <option value="RECEPTIONIST">Receptionist</option>
               <option value="COUNCIL_OFFICER">Council officer</option>
               <option value="TRA_OFFICER">TRA officer</option>
             </select></label>
+            {inviteRole === 'LODGE_OWNER' && <p className="muted-text">The owner receives an invitation, sets a password, then completes business details. Receptionists are added by the owner afterwards.</p>}
             {inviteRole === 'RECEPTIONIST' && <label>Active lodge<select name="lodgeId" required defaultValue="">
               <option value="" disabled>Select lodge</option>
               {(provisioningOptionsQuery.data?.lodges ?? []).map((lodge) => <option key={lodge.id} value={lodge.id}>{lodge.name}</option>)}

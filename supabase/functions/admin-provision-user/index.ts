@@ -15,7 +15,7 @@ type ProvisionRequest = {
   idempotencyKey?: unknown;
 };
 
-const provisionableRoles = ["RECEPTIONIST", "COUNCIL_OFFICER", "TRA_OFFICER"] as const;
+const provisionableRoles = ["LODGE_OWNER", "RECEPTIONIST", "COUNCIL_OFFICER", "TRA_OFFICER"] as const;
 type ProvisionableRole = (typeof provisionableRoles)[number];
 const isProvisionableRole = (value: unknown): value is ProvisionableRole =>
   provisionableRoles.some((role) => role === value);

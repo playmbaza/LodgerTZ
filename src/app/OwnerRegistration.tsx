@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { getSupabaseError, fetchAuthProfile, supabase } from '../lib/supabase'
 import { useAppStore } from '../stores/appStore'
 import { AuthLayout } from '../components/AuthLayout'
-import { PasswordField, SubmitButton } from '../components/FormField'
-import { SkeletonTable } from '../components/Skeleton'
+import { PasswordField, SubmitButton, TextField } from '../components/FormField'
+import { EmptyState } from '../components/EmptyState'
+import { StatusPill } from '../components/StatusPill'
+import { SkeletonCard, SkeletonTable } from '../components/Skeleton'
+import { shortId } from '../lib/format'
 
 const requiredDocuments = [
   { kind: 'BUSINESS_LICENSE', label: 'Business license' },
@@ -377,20 +380,37 @@ export function OwnerOnboardingPage() {
 }
 
 export function OwnerStaffPage() {
-  const lodgeId = useAppStore((state) => state.lodgeId)
+  const activeLodgeId = useAppStore((state) => state.lodgeId)
   const queryClient = useQueryClient()
   const requestId = useRef(crypto.randomUUID())
+  const [chosenLodge, setChosenLodge] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
-  const staffQuery = useQuery({
-    queryKey: ['owner-staff', lodgeId],
-    enabled: Boolean(supabase && lodgeId),
+  const [staffReason, setStaffReason] = useState('')
+
+  const lodgesQuery = useQuery({
+    queryKey: ['owner-lodges'],
+    enabled: Boolean(supabase),
     queryFn: async () => {
-      if (!supabase || !lodgeId) throw new Error('An active lodge-owner assignment is required.')
+      if (!supabase) throw new Error('Supabase is not configured.')
+      const { data, error: requestError } = await supabase.from('lodges').select('id,name,ward').order('name')
+      if (requestError) throw requestError
+      return data
+    }
+  })
+  const lodges = useMemo(() => lodgesQuery.data ?? [], [lodgesQuery.data])
+  const selectedLodgeId = chosenLodge ?? activeLodgeId ?? lodges[0]?.id ?? null
+  const selectedLodge = lodges.find((lodge) => lodge.id === selectedLodgeId) ?? null
+
+  const staffQuery = useQuery({
+    queryKey: ['owner-staff', selectedLodgeId],
+    enabled: Boolean(supabase && selectedLodgeId),
+    queryFn: async () => {
+      if (!supabase || !selectedLodgeId) throw new Error('Choose a lodge first.')
       const { data, error: requestError } = await supabase.from('staff_members')
         .select('id,user_id,job_title,active')
-        .eq('lodge_id', lodgeId)
+        .eq('lodge_id', selectedLodgeId)
         .order('created_at', { ascending: false })
       if (requestError) throw requestError
       return data
@@ -399,8 +419,8 @@ export function OwnerStaffPage() {
 
   const invite = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!supabase || !lodgeId) {
-      setError('An active lodge-owner assignment is required.')
+    if (!supabase || !selectedLodgeId) {
+      setError('Choose a lodge first.')
       return
     }
     const form = event.currentTarget
@@ -414,7 +434,7 @@ export function OwnerStaffPage() {
           email: String(values.get('email') ?? '').trim(),
           fullName: String(values.get('fullName') ?? '').trim(),
           role: 'RECEPTIONIST',
-          lodgeId,
+          lodgeId: selectedLodgeId,
           jobTitle: String(values.get('jobTitle') ?? '').trim(),
           employeeNumber: String(values.get('employeeNumber') ?? '').trim(),
           reason: String(values.get('reason') ?? '').trim(),
@@ -424,8 +444,8 @@ export function OwnerStaffPage() {
       if (inviteError) throw inviteError
       requestId.current = crypto.randomUUID()
       form.reset()
-      setMessage('Invitation queued. Lodge access is enabled after email verification.')
-      await queryClient.invalidateQueries({ queryKey: ['owner-staff', lodgeId] })
+      setMessage('Invitation sent. Access turns on once the receptionist verifies their email.')
+      await queryClient.invalidateQueries({ queryKey: ['owner-staff', selectedLodgeId] })
     } catch (requestError) {
       setError(getSupabaseError(requestError))
     } finally {
@@ -434,20 +454,25 @@ export function OwnerStaffPage() {
   }
 
   const setAccess = async (userId: string, active: boolean) => {
-    if (!supabase || !lodgeId) return
-    const reason = window.prompt(`Audit reason for ${active ? 'restoring' : 'suspending'} this staff member:`)?.trim()
-    if (!reason) return
+    if (!supabase || !selectedLodgeId) return
+    if (staffReason.trim().length < 3) {
+      setError('Add a short reason before changing access.')
+      return
+    }
     setBusy(true)
     setError(null)
+    setMessage(null)
     try {
       const { error: requestError } = await supabase.rpc('owner_set_staff_access', {
-        p_lodge: lodgeId,
+        p_lodge: selectedLodgeId,
         p_user: userId,
         p_active: active,
-        p_reason: reason
+        p_reason: staffReason.trim()
       })
       if (requestError) throw requestError
-      await queryClient.invalidateQueries({ queryKey: ['owner-staff', lodgeId] })
+      setStaffReason('')
+      setMessage(active ? 'Access restored.' : 'Access suspended.')
+      await queryClient.invalidateQueries({ queryKey: ['owner-staff', selectedLodgeId] })
     } catch (requestError) {
       setError(getSupabaseError(requestError))
     } finally {
@@ -455,29 +480,59 @@ export function OwnerStaffPage() {
     }
   }
 
-  return <section className="admin-portal">
-    <div className="section-heading"><div><p className="eyebrow">Authorized lodge</p><h2>Staff access</h2></div></div>
-    <article className="panel"><h3>Invite a receptionist</h3>
-      <form onSubmit={(event) => void invite(event)}><div className="form-grid">
-        <label>Full name<input name="fullName" required minLength={2} maxLength={120} /></label>
-        <label>Email<input name="email" type="email" required maxLength={254} /></label>
-        <label>Job title<input name="jobTitle" defaultValue="Receptionist" required maxLength={120} /></label>
-        <label>Employee number (optional)<input name="employeeNumber" maxLength={80} /></label>
-        <label>Invitation note (optional)<input name="reason" maxLength={500} /></label>
-      </div>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {message && <p className="status active-status" role="status">{message}</p>}
-      <SubmitButton busy={busy} disabled={!lodgeId} className="primary" idle="Send invitation" pending="Sending…" />
+  if (lodgesQuery.isPending) return <SkeletonCard lines={4} />
+  if (lodges.length === 0) {
+    return <EmptyState title="No lodges yet" description="Your administrator sets up your lodges. Receptionists can be added once a lodge exists." />
+  }
+
+  return <>
+    <div className="section-heading">
+      <div><h2 className="panel-title">Receptionists</h2><p className="muted-text">Invite and manage receptionists for each lodge you own.</p></div>
+    </div>
+    {lodges.length > 1 && <label className="lodge-picker">Lodge
+      <select value={selectedLodgeId ?? ''} onChange={(event) => setChosenLodge(event.target.value)}>
+        {lodges.map((lodge) => <option key={lodge.id} value={lodge.id}>{lodge.name}{lodge.ward ? ` · ${lodge.ward}` : ''}</option>)}
+      </select>
+    </label>}
+
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {message && <p className="form-success" role="status">{message}</p>}
+
+    <section className="panel">
+      <h2 className="panel-title">Invite a receptionist{selectedLodge ? ` for ${selectedLodge.name}` : ''}</h2>
+      <form className="form-stack" onSubmit={(event) => void invite(event)} noValidate>
+        <div className="form-grid">
+          <TextField name="fullName" label="Full name" required minLength={2} maxLength={120} autoComplete="off" />
+          <TextField name="email" type="email" label="Email" required maxLength={254} autoComplete="off" />
+          <TextField name="jobTitle" label="Job title" defaultValue="Receptionist" required maxLength={120} />
+          <TextField name="employeeNumber" label="Employee number (optional)" maxLength={80} />
+          <TextField name="reason" label="Note (optional)" maxLength={500} />
+        </div>
+        <div><SubmitButton busy={busy} disabled={!selectedLodgeId} className="primary" idle="Send invitation" pending="Sending…" /></div>
       </form>
-    </article>
-    <article className="panel"><h3>Receptionist access</h3>
+    </section>
+
+    <section className="panel">
+      <h2 className="panel-title">Receptionists{selectedLodge ? ` at ${selectedLodge.name}` : ''}</h2>
+      <div className="users-toolbar">
+        <TextField label="Reason for access changes" value={staffReason} onChange={(event) => setStaffReason(event.target.value)} placeholder="e.g. Left the lodge" />
+      </div>
       {staffQuery.error && <p className="form-error" role="alert">{getSupabaseError(staffQuery.error)}</p>}
-      {staffQuery.isPending ? <SkeletonTable columns={4} /> : <div className="table-wrap"><table><thead><tr><th>Staff ID</th><th>Job title</th><th>Status</th><th>Action</th></tr></thead><tbody>
-        {(staffQuery.data ?? []).map((staff) => <tr key={staff.id}>
-          <td>{staff.user_id}</td><td>{staff.job_title}</td><td>{staff.active ? 'Active' : 'Suspended'}</td>
-          <td><button className="secondary" type="button" disabled={busy} onClick={() => void setAccess(staff.user_id, !staff.active)}>{staff.active ? 'Suspend' : 'Restore'}</button></td>
-        </tr>)}
-      </tbody></table></div>}
-    </article>
-  </section>
+      {staffQuery.isPending
+        ? <SkeletonTable columns={4} />
+        : (staffQuery.data ?? []).length === 0
+          ? <EmptyState title="No receptionists yet" description="Invite a receptionist above. They appear here once they join." />
+          : <div className="table-wrap"><table>
+            <thead><tr><th>Person</th><th>Job title</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>
+              {(staffQuery.data ?? []).map((staff) => <tr key={staff.id}>
+                <td><span title={staff.user_id}>{shortId(staff.user_id)}</span></td>
+                <td>{staff.job_title}</td>
+                <td><StatusPill value={staff.active ? 'ACTIVE' : 'SUSPENDED'} /></td>
+                <td><button className="secondary" type="button" disabled={busy} onClick={() => void setAccess(staff.user_id, !staff.active)}>{staff.active ? 'Suspend' : 'Restore'}</button></td>
+              </tr>)}
+            </tbody>
+          </table></div>}
+    </section>
+  </>
 }
