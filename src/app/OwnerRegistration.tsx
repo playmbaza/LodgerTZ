@@ -167,12 +167,26 @@ export function OwnerOnboardingPage() {
     enabled: Boolean(supabase && userQuery.data),
     queryFn: async () => {
       if (!supabase) throw new Error('Supabase is not configured.')
-      const { data, error: requestError } = await supabase.from('geographic_jurisdictions')
-        .select('id,parent_id,level,name,active')
-        .eq('active', true)
-        .order('name')
-      if (requestError) throw requestError
-      return data
+      const pageSize = 500
+      const fetchPage = async (offset: number) => {
+        const { data, error: requestError } = await supabase!.from('geographic_jurisdictions')
+          .select('id,parent_id,level,name,active')
+          .eq('active', true)
+          .order('name')
+          .order('id')
+          .range(offset, offset + pageSize - 1)
+        if (requestError) throw requestError
+        return data
+      }
+      const jurisdictions = await fetchPage(0)
+      let offset = jurisdictions.length
+      while (offset > 0 && offset % pageSize === 0) {
+        const page = await fetchPage(offset)
+        jurisdictions.push(...page)
+        if (page.length < pageSize) break
+        offset += page.length
+      }
+      return jurisdictions
     }
   })
   useEffect(() => {
