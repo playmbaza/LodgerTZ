@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-06
+- Removed local demo authentication, synthetic business data, and the legacy mock application.
+- Disabled SQL seed loading and clear legacy browser demo data and role keys on app startup.
+
 ## 1.0.0 - 2026-12-05
 - Replaced the unrestricted role prototype with a React role workspace.
 - Added reception room and guest workflows.

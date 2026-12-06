@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url'
 const root = path.dirname(fileURLToPath(import.meta.url))
 const dist = path.join(root, 'dist')
 const port = Number(process.env.PORT || 8080)
-const demoMode = process.env.VITE_DEMO_MODE !== 'false'
 const vite = fs.existsSync(dist)
   ? null
   : await import('vite').then(({ createServer }) => createServer({ server: { middlewareMode: true }, appType: 'spa' }))
@@ -39,11 +38,11 @@ const server = http.createServer((req, res) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
 
   if (url.pathname === '/api/health') {
-    return sendJson(res, 200, { status: 'ok', demoMode, timestamp: new Date().toISOString() })
+    return sendJson(res, 200, { status: 'ok', timestamp: new Date().toISOString() })
   }
 
   if (url.pathname.startsWith('/api/')) {
-    return sendJson(res, 404, { error: 'API route unavailable in local demonstration mode' })
+    return sendJson(res, 404, { error: 'API route not found' })
   }
 
   if (vite) {
@@ -69,5 +68,5 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(file).pipe(res)
 })
 
-server.listen(port, () => console.log(`LodgeLedger TZ (${demoMode ? 'demonstration' : 'configured'}): http://localhost:${port}`))
+server.listen(port, () => console.log(`LodgeLedger TZ: http://localhost:${port}`))
 server.on('close', () => { if (vite) void vite.close() })

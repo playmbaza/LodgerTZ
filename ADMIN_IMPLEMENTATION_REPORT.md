@@ -2,12 +2,12 @@
 
 ## Status
 
-Implemented locally in the current worktree. The changes have not been committed, pushed, or deployed. This report describes code and test results only; it is not a production security certification.
+Implemented in the current worktree; the System Administrator MFA removal migration was also applied to the linked Supabase project. Changes have not been committed or pushed to GitHub. This is not a production security certification.
 
 ## Delivered
 
 - Added the `SYSTEM_ADMIN` database role in a separate migration, then added the administration platform migration in [20261205174719_system_admin_platform.sql](./supabase/migrations/20261205174719_system_admin_platform.sql).
-- Added MFA/AAL2-gated administration reads and mutations, audited account lifecycle actions, invitation records, permission checks, jurisdiction and institution management, TRA office assignments, owner application review, and lodge-to-ward mapping.
+- Added audited administration reads and mutations, account lifecycle actions, invitation records, permission checks, jurisdiction and institution management, TRA office assignments, owner application review, and lodge-to-ward mapping. A follow-up change temporarily removed the AAL2/MFA requirement for active System Administrators; restore it before production use.
 - Added the one-time System Administrator bootstrap script at [bootstrap-system-admin.mjs](./scripts/bootstrap-system-admin.mjs). It uses the service-role credential only in a server-side process and delegates account/profile creation to a one-time database RPC.
 - Added the authenticated `admin-provision-user` and public `owner-registration` Edge Function sources. They implement invitations, role-scoped assignments, owner invitation throttling, and pending owner profile creation. Edge Runtime execution remains unverified.
 - Added owner application, password setup, private document upload, and owner-scoped receptionist management UI in [OwnerRegistration.tsx](./src/app/OwnerRegistration.tsx); added administrative user, approval, and resource workflows in [SystemAdminPortal.tsx](./src/app/SystemAdminPortal.tsx).
@@ -36,7 +36,7 @@ The React hook lint failure found during validation was fixed by keeping hooks u
 - Docker/Podman and `psql` are unavailable. PGlite is not the Supabase database runtime; migrations have not been applied to a local Supabase stack or authorized staging project.
 - Supabase SQL tests, database security advisors, Supabase Storage behavior, Auth invitation/email templates, redirect allow-lists, TOTP enrollment, and deployed Edge Function runtime behavior remain unverified.
 - The Deno runtime is unavailable; Edge Function type-checking and execution have not been performed.
-- No migration, function, or secret was deployed to the hosted Supabase project. The active CLI session could not access it.
+- The System Administrator AAL2/MFA predicate migration was deployed to the linked Supabase project and verified by querying the dashboard RPC with AAL1 claims. Hosted security advisors reported 65 callable `SECURITY DEFINER` function warnings and that leaked-password protection is disabled; review these findings before production use.
 - No changes were committed or pushed to GitHub. Previously pasted GitHub and Supabase credentials must be rotated; do not reuse them.
 - No official TRA/GePG integration, fiscal receipt submission, payment settlement, guest-ID encryption, realtime publication, or production-readiness claim is included.
 

@@ -1,6 +1,6 @@
 # LodgeLedger TZ — Supabase backend
 
-The ordered migrations add operational records, invitation and account lifecycle controls, MFA-gated administration, owner registration and approval, jurisdiction assignments, audit trails, and private document storage. Migrations have only been tested with the project’s PGlite harness so far. No hosted database has been modified.
+The ordered migrations add operational records, invitation and account lifecycle controls, System Administrator access, owner registration and approval, jurisdiction assignments, audit trails, and private document storage. System Administrator AAL2/MFA enforcement has been temporarily disabled by a follow-up migration, which permits active administrators to access all admin RLS/RPC operations after password sign-in. Restore MFA before production use. The linked hosted database has this migration applied; the project’s PGlite tests also pass. Hosted security advisors reported 65 callable `SECURITY DEFINER` function warnings and that leaked-password protection is disabled; review these before production use.
 
 ## Local Supabase setup
 
@@ -11,7 +11,7 @@ npx supabase start
 npx supabase db reset
 ```
 
-`db reset` destroys and recreates the local database. Use it only against a disposable local stack. The seed contains fictional records. Do not reset or seed production.
+`db reset` destroys and recreates the local database. Use it only against a disposable local stack. Seeding is disabled: reset applies migrations only and creates no sample lodges, rooms, guests, or accounts. Do not reset production.
 
 Copy the Edge Function environment template and replace every placeholder:
 
@@ -44,7 +44,7 @@ $env:ADMIN_USER_ID = '<verified Auth user UUID>'
 npm run bootstrap:system-admin -- --activate
 ```
 
-The bootstrap RPC is one-time and executable only by `service_role`; it checks the verified Auth email, writes an audit record, and does not create a password. Sign in, enroll TOTP MFA, and verify AAL2 before using `/admin`. Rotate any credentials that have been pasted into a chat or committed.
+The bootstrap RPC is one-time and executable only by `service_role`; it checks the verified Auth email, writes an audit record, and does not create a password. System Administrator MFA is currently not required for `/admin`; active profile role and account status are still checked. Rotate any credentials that have been pasted into a chat or committed.
 
 ## Owner registration and staff provisioning
 
@@ -76,8 +76,8 @@ Do not fabricate official institutional details or claim TRA/GePG integrations. 
 
 ## Verification
 
-Run `npm run test:db` for migration execution and selected RLS, MFA, account lifecycle, jurisdiction, and transactional RPC checks in PGlite. Then run the unit, typecheck, lint, build and E2E scripts in the root README. PGlite is not the Supabase runtime: when Docker is available, apply migrations to a disposable local stack, run the SQL tests and Supabase security advisors, and inspect migration history. Do not use database reset on a hosted project.
+Run `npm run test:db` for migration execution and selected RLS, account lifecycle, jurisdiction, and transactional RPC checks in PGlite, including active-admin access at AAL1. Then run the unit, typecheck, lint, build and E2E scripts in the root README. PGlite is not the Supabase runtime: when Docker is available, apply migrations to a disposable local stack and run the SQL tests. The linked hosted migration history and an AAL1 dashboard RPC call were verified. Hosted advisors reported the warnings described above. Do not use database reset on a hosted project.
 
 ## Scope and limitations
 
-The package includes two Edge Function sources, SQL migrations and a PGlite security/workflow test. Edge Functions have not been served locally because Docker/Podman is unavailable. SQL has not been applied to a real Supabase local or staging project; security advisors and hosted migration deployment have not run. The active CLI session cannot access the linked hosted project. No realtime publication, scheduled jobs, official TRA/GePG integrations, fiscal receipt submission, external payment settlement, guest-ID encryption, or production readiness is claimed. Preserve this distinction in release notes. Do not use real guest or government records until authorized staging validation, security review, privacy/retention controls, and credential rotation are complete.
+The package includes two Edge Function sources, SQL migrations and PGlite security/workflow tests. Edge Functions have not been served locally because Docker/Podman is unavailable. The admin access migration is applied to the linked hosted project and verified with an AAL1 dashboard RPC call. Hosted security-advisor warnings remain unresolved. No realtime publication, scheduled jobs, official TRA/GePG integrations, fiscal receipt submission, external payment settlement, guest-ID encryption, or production readiness is claimed. Preserve this distinction in release notes. Do not use real guest or government records until authorized staging validation, security review, privacy/retention controls, and credential rotation are complete.

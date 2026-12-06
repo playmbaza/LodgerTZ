@@ -4,7 +4,7 @@ import { initReactI18next } from 'react-i18next'
 i18n.use(initReactI18next).init({
   resources: {
     en: { translation: {
-      dashboard: 'Dashboard', rooms: 'Rooms', logout: 'Log out', login: 'Sign in', demo: 'Demonstration workspace',
+      dashboard: 'Dashboard', rooms: 'Rooms', logout: 'Log out', login: 'Sign in',
       adminNav: {
         dashboard: 'Dashboard', users: 'Users', approvals: 'Approvals', lodges: 'Lodges',
         government: 'Government', tra: 'TRA', permissions: 'Permissions', locations: 'Locations',
@@ -21,7 +21,7 @@ i18n.use(initReactI18next).init({
       }
     } },
     sw: { translation: {
-      dashboard: 'Dashibodi', rooms: 'Vyumba', logout: 'Ondoka', login: 'Ingia', demo: 'Eneo la maonesho',
+      dashboard: 'Dashibodi', rooms: 'Vyumba', logout: 'Ondoka', login: 'Ingia',
       adminNav: {
         dashboard: 'Dashibodi', users: 'Watumiaji', approvals: 'Idhini', lodges: 'Lodge',
         government: 'Serikali', tra: 'TRA', permissions: 'Ruhusa', locations: 'Maeneo',

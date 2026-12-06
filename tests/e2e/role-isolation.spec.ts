@@ -1,26 +1,39 @@
 import { test, expect } from '@playwright/test'
 
-test('demo receptionist login and room board', async ({ page }) => {
-  await page.goto('/')
-  await page.getByRole('button', { name: 'Receptionist', exact: true }).click()
-  await expect(page).toHaveURL(/\/reception\/dashboard/)
-  await expect(page.getByText('RECEPTIONIST')).toBeVisible()
-  await page.getByRole('button', { name: 'Rooms' }).click()
-  await expect(page.getByText('Room board')).toBeVisible()
+test('login has no demo accounts or fictional business records', async ({ page }) => {
+  await page.goto('/login')
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Receptionist', exact: true })).toHaveCount(0)
+  await expect(page.getByText('Quick demo login')).toHaveCount(0)
+  await expect(page.getByText(/Mlimani View Lodge|Amina Said|DEMO-NIDA/)).toHaveCount(0)
 })
 
-test('role direct URL access is rejected', async ({ page }) => {
+test('an unauthenticated user cannot open a role portal directly', async ({ page }) => {
   await page.goto('/tra/dashboard')
   await expect(page).toHaveURL(/\/login/)
 })
 
-test('a receptionist cannot open another portal directly', async ({ page }) => {
+test('legacy persisted demo state is deleted and cannot authorize a portal', async ({ page }) => {
   await page.goto('/login')
-  await page.getByRole('button', { name: 'Receptionist', exact: true }).click()
   await page.evaluate(() => {
-    window.history.pushState({}, '', '/tra/dashboard')
-    window.dispatchEvent(new PopStateEvent('popstate'))
+    localStorage.setItem('lodgeledger-demo', JSON.stringify({
+      state: {
+        role: 'TRA_OFFICER',
+        lodgeId: 'mlimani',
+        lodges: [{ name: 'Mlimani View Lodge' }],
+        stays: [{ guestName: 'Amina Said' }]
+      },
+      version: 0
+    }))
+    localStorage.setItem('ll-data', JSON.stringify({ guests: [{ name: 'Amina Said' }] }))
+    sessionStorage.setItem('ll-role', 'tra')
   })
-  await expect(page).toHaveURL(/\/unauthorized/)
-  await expect(page.getByRole('heading', { name: 'Unauthorized access' })).toBeVisible()
+
+  await page.goto('/tra/dashboard')
+
+  await expect(page).toHaveURL(/\/login/)
+  expect(await page.evaluate(() => localStorage.getItem('lodgeledger-demo'))).toBeNull()
+  expect(await page.evaluate(() => localStorage.getItem('ll-data'))).toBeNull()
+  expect(await page.evaluate(() => sessionStorage.getItem('ll-role'))).toBeNull()
+  await expect(page.getByText(/Mlimani View Lodge|Amina Said/)).toHaveCount(0)
 })

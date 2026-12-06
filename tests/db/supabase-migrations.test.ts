@@ -557,10 +557,15 @@ describe('Supabase migrations and access controls', () => {
     await database.query(`select set_config('request.jwt.claims', $1, false)`, [
       JSON.stringify({ sub: ids.admin, aal: 'aal1' })
     ])
-    await expectSqlError(database, 'select public.admin_dashboard()', 'MFA')
-    await expectSqlError(database, `
-      select public.admin_create_government_institution('Unverified Office', 'COUNCIL', 'Test')
-    `, 'MFA')
+    const aal1Dashboard = await database.query<{ value: Record<string, unknown> }>(`
+      select public.admin_dashboard() as value
+    `)
+    expect(aal1Dashboard.rows[0].value.total_users).toBe(9)
+    await database.query(`
+      select public.admin_create_government_institution(
+        'Password-only Admin Office', 'COUNCIL', 'Verify administrator access without MFA'
+      )
+    `)
 
     await database.query(`select set_config('request.jwt.claims', $1, false)`, [
       JSON.stringify({ sub: ids.admin, aal: 'aal2' })

@@ -6,7 +6,7 @@ export default defineConfig({
   webServer: {
     command: 'npm run build && npm start',
     url: 'http://127.0.0.1:8091/api/health',
-    env: { PORT: '8091', VITE_DEMO_MODE: 'true' },
+    env: { PORT: '8091' },
     reuseExistingServer: true
   },
   projects: [{ name: 'desktop', use: { ...devices['Desktop Chrome'] } }]

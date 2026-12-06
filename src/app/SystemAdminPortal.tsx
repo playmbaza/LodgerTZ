@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { getSupabaseError, supabase } from '../lib/supabase'
+import { selectTotpFactor } from '../lib/mfa'
 
 const adminSections = [
   ['dashboard', 'Dashboard'],
@@ -65,7 +66,7 @@ function ErrorMessage({ children }: { children: string | null }) {
 }
 
 export function AdminMfaGate({ onVerified }: { onVerified: () => void }) {
-  const [mode, setMode] = useState<'loading' | 'enroll-prompt' | 'enrolling' | 'enroll' | 'verify'>('loading')
+  const [mode, setMode] = useState<'loading' | 'error' | 'enroll-prompt' | 'enrolling' | 'enroll' | 'pending' | 'verify'>('loading')
   const [factorId, setFactorId] = useState('')
   const [qrCode, setQrCode] = useState('')
   const [code, setCode] = useState('')
@@ -89,17 +90,17 @@ export function AdminMfaGate({ onVerified }: { onVerified: () => void }) {
         }
         const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors()
         if (factorsError) throw factorsError
-        const verifiedFactor = factors.totp.find((factor) => factor.status === 'verified')
-        if (verifiedFactor) {
-          setFactorId(verifiedFactor.id)
-          setMode('verify')
+        const selected = selectTotpFactor(factors.totp)
+        if (selected) {
+          setFactorId(selected.factor.id)
+          setMode(selected.state === 'verified' ? 'verify' : 'pending')
         } else {
           setMode('enroll-prompt')
         }
       } catch (requestError) {
         if (active) {
           setError(getSupabaseError(requestError))
-          setMode('enroll-prompt')
+          setMode('error')
         }
       }
     }
@@ -107,26 +108,50 @@ export function AdminMfaGate({ onVerified }: { onVerified: () => void }) {
     return () => { active = false }
   }, [onVerified])
 
-  const beginEnrollment = async () => {
+  const createEnrollment = async () => {
     if (!supabase) {
-      setError('Supabase authentication is not configured.')
-      return
+      throw new Error('Supabase authentication is not configured.')
     }
+    const { data, error: enrollError } = await supabase.auth.mfa.enroll({
+      factorType: 'totp',
+      friendlyName: 'LodgeLedger system administrator'
+    })
+    if (enrollError) throw enrollError
+    setFactorId(data.id)
+    setQrCode(data.totp.qr_code)
+    setMode('enroll')
+  }
+
+  const beginEnrollment = async () => {
     setBusy(true)
     setError(null)
     setMode('enrolling')
     try {
-      const { data, error: enrollError } = await supabase.auth.mfa.enroll({
-        factorType: 'totp',
-        friendlyName: 'LodgeLedger system administrator'
-      })
-      if (enrollError) throw enrollError
-      setFactorId(data.id)
-      setQrCode(data.totp.qr_code)
-      setMode('enroll')
+      await createEnrollment()
     } catch (requestError) {
       setError(getSupabaseError(requestError))
       setMode('enroll-prompt')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const restartPendingEnrollment = async () => {
+    if (!supabase || !factorId) return
+    setBusy(true)
+    setError(null)
+    setMode('enrolling')
+    let pendingFactorRemoved = false
+    try {
+      const { error: unenrollError } = await supabase.auth.mfa.unenroll({ factorId })
+      if (unenrollError) throw unenrollError
+      pendingFactorRemoved = true
+      setFactorId('')
+      setCode('')
+      await createEnrollment()
+    } catch (requestError) {
+      setError(getSupabaseError(requestError))
+      setMode(pendingFactorRemoved ? 'enroll-prompt' : 'pending')
     } finally {
       setBusy(false)
     }
@@ -165,17 +190,23 @@ export function AdminMfaGate({ onVerified }: { onVerified: () => void }) {
     <p className="eyebrow">System administrator security</p>
     <h1>Verify with MFA</h1>
     {mode === 'loading' && <p>Checking your authenticator…</p>}
+    {mode === 'error' && <p>Could not check the authenticator status. Refresh this page and try again.</p>}
     {mode === 'enrolling' && <p>Preparing a TOTP authenticator…</p>}
     {mode === 'enroll-prompt' && <>
       <p>System administrator access requires a verified authenticator factor.</p>
       <button className="primary wide" type="button" disabled={busy || !supabase} onClick={() => void beginEnrollment()}>Set up authenticator</button>
     </>}
-    {(mode === 'enroll' || mode === 'verify') && <form onSubmit={(event) => void verify(event)}>
+    {mode === 'pending' && <>
+      <p>An authenticator setup is pending. Enter a code if you still have its setup in your authenticator app, or restart the setup to generate a new QR code.</p>
+      <button className="secondary wide" type="button" disabled={busy || !supabase} onClick={() => void restartPendingEnrollment()}>Restart authenticator setup</button>
+    </>}
+    {(mode === 'enroll' || mode === 'verify' || mode === 'pending') && <form onSubmit={(event) => void verify(event)}>
       {mode === 'enroll' && <>
         <p>Scan this QR code with an authenticator app. Keep it private.</p>
         <img className="mfa-qr" src={`data:image/svg+xml;utf8,${encodeURIComponent(qrCode)}`} alt="TOTP enrollment QR code" />
       </>}
       {mode === 'verify' && <p>Enter the current code from your registered authenticator app.</p>}
+      {mode === 'pending' && <p>Enter the current code from the authenticator app if you already scanned the pending QR code.</p>}
       <label>Six-digit code<input value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" required /></label>
       <button className="primary wide" type="submit" disabled={busy || code.length !== 6}>{busy ? 'Verifying…' : 'Verify and continue'}</button>
     </form>}

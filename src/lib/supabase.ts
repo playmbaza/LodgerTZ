@@ -15,7 +15,6 @@ export const supabase = config.success
   ? createClient<Database>(config.data.url, config.data.key)
   : null
 export const isSupabaseConfigured = supabase !== null
-export const demoEnabled = import.meta.env.DEV || import.meta.env.VITE_DEMO_MODE === 'true'
 
 const profileSchema = z.object({
   role: z.enum(['SYSTEM_ADMIN', 'RECEPTIONIST', 'LODGE_OWNER', 'COUNCIL_OFFICER', 'TRA_OFFICER']),
@@ -49,5 +48,13 @@ export async function fetchAuthProfile(userId: string): Promise<AuthProfile> {
 
 export function getSupabaseError(error: unknown): string {
   if (error instanceof Error) return error.message
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'message' in error &&
+    typeof error.message === 'string'
+  ) {
+    return error.message
+  }
   return 'The Supabase request failed. Please try again.'
 }
