@@ -35,6 +35,9 @@ const OwnerCompliancePage = lazy(() => import('./owner/OwnerWorkspace').then((mo
 const OwnerStaffLogsPage = lazy(() => import('./owner/OwnerWorkspace').then((module) => ({ default: module.OwnerStaffLogsPage })))
 const OwnerReportsPage = lazy(() => import('./owner/OwnerWorkspace').then((module) => ({ default: module.OwnerReportsPage })))
 const OwnerSettingsPage = lazy(() => import('./owner/OwnerWorkspace').then((module) => ({ default: module.OwnerSettingsPage })))
+const TraAnalyticsPage = lazy(() => import('./tra/TraWorkspace').then((module) => ({ default: module.TraAnalyticsPage })))
+const TraFiscalizationPage = lazy(() => import('./tra/TraWorkspace').then((module) => ({ default: module.TraFiscalizationPage })))
+const TraAuditsPage = lazy(() => import('./tra/TraWorkspace').then((module) => ({ default: module.TraAuditsPage })))
 const OwnerOnboardingPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.OwnerOnboardingPage })))
 const OwnerStaffPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.OwnerStaffPage })))
 const SetPasswordPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.SetPasswordPage })))
@@ -88,7 +91,7 @@ const supportedBackendRoutes: Record<Role, string[]> = {
   RECEPTIONIST: ['/reception/dashboard', '/reception/rooms', '/reception/ledger', '/reception/payments', '/reception/reservations', '/reception/receipts', '/reception/shift'],
   LODGE_OWNER: ['/owner/dashboard', '/owner/guest-ledger', '/owner/revenue', '/owner/staff', '/owner/rooms', '/owner/staff-logs', '/owner/compliance', '/owner/reports', '/owner/settings'],
   COUNCIL_OFFICER: ['/council/dashboard', '/council/lodges', '/council/levies', '/council/collections', '/council/inspections'],
-  TRA_OFFICER: ['/tra/dashboard', '/tra/taxpayers']
+  TRA_OFFICER: ['/tra/dashboard', '/tra/taxpayers', '/tra/analytics', '/tra/fiscalization', '/tra/audits']
 }
 
 const roleHome: Record<Role, string> = {
@@ -514,6 +517,12 @@ function PortalPage() {
         ])
       }} />}
     </>
+  }
+
+  if (backendMode && role === 'TRA_OFFICER') {
+    if (location.pathname === '/tra/analytics') return <TraAnalyticsPage />
+    if (location.pathname === '/tra/fiscalization') return <TraFiscalizationPage />
+    if (location.pathname === '/tra/audits') return <TraAuditsPage />
   }
 
   if (backendMode && role === 'LODGE_OWNER') {
