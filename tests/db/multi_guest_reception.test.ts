@@ -47,10 +47,10 @@ function guest(extra: Record<string, string> = {}): Record<string, string> {
     id_number: 'NIDA-0001',
     citizenship_iso: 'TZ',
     residence_iso: 'TZ',
-    region: 'Dar es Salaam',
-    district: 'Ilala',
-    council: 'Ilala Municipal',
-    ward: 'Kivukoni',
+    region: 'Fixture Region',
+    district: 'Fixture District',
+    council: 'Fixture Council',
+    ward: 'Fixture Ward',
     email: '',
     guardian_contact: '',
     relationship: '',
@@ -151,11 +151,11 @@ describe('Multi-guest and reception-completion workflows', () => {
         ('${ids.lodgeOne}','${ids.receptionist}','RECEPTIONIST','${ids.owner}'),
         ('${ids.lodgeTwo}','${ids.receptionistTwo}','RECEPTIONIST','${ids.owner}'),
         ('${ids.lodgeOne}','${ids.owner}','LODGE_OWNER','${ids.owner}');
-      insert into public.geographic_jurisdictions(id,level,name,active) values ('${ids.region}','REGION','Dar es Salaam',true);
+      insert into public.geographic_jurisdictions(id,level,name,active) values ('${ids.region}','REGION','Fixture Region',true);
       insert into public.geographic_jurisdictions(id,parent_id,level,name,active) values
-        ('${ids.district}','${ids.region}','DISTRICT','Ilala',true),
-        ('${ids.council}','${ids.district}','COUNCIL','Ilala Municipal',true),
-        ('${ids.ward}','${ids.council}','WARD','Kivukoni',true);
+        ('${ids.district}','${ids.region}','DISTRICT','Fixture District',true),
+        ('${ids.council}','${ids.district}','COUNCIL','Fixture Council',true),
+        ('${ids.ward}','${ids.council}','WARD','Fixture Ward',true);
     `)
   })
 
