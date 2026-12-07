@@ -291,7 +291,7 @@ export function SystemAdminPortal() {
   })
   const provisioningOptionsQuery = useQuery({
     queryKey: ['admin-provisioning-options'],
-    enabled: ['users', 'government', 'tra', 'locations'].includes(section),
+    enabled: ['users', 'government', 'tra', 'locations', 'lodges'].includes(section),
     queryFn: async () => {
       if (!supabase) throw new Error('Supabase is not configured.')
       const [lodges, institutions, offices, jurisdictions] = await Promise.all([
@@ -508,6 +508,7 @@ export function SystemAdminPortal() {
       queryClient.invalidateQueries({ queryKey: ['admin-owner-applications'] }),
       queryClient.invalidateQueries({ queryKey: ['admin-business-documents'] }),
       queryClient.invalidateQueries({ queryKey: ['admin-lodges'] }),
+      queryClient.invalidateQueries({ queryKey: ['admin-provisioning-options'] }),
       queryClient.invalidateQueries({ queryKey: ['admin-audit-logs'] }),
       queryClient.invalidateQueries({ queryKey: ['admin-settings'] })
     ])
@@ -1007,7 +1008,14 @@ export function SystemAdminPortal() {
       onOpenDocument={openDocument}
     />}
 
-    {section === 'lodges' && <LodgesPage rows={lodgesQuery.data} pending={lodgesQuery.isPending} error={lodgesQuery.error ? getSupabaseError(lodgesQuery.error) : null} />}
+    {section === 'lodges' && <LodgesPage
+      rows={lodgesQuery.data} pending={lodgesQuery.isPending}
+      error={lodgesQuery.error ? getSupabaseError(lodgesQuery.error) : null}
+      jurisdictions={(provisioningOptionsQuery.data?.jurisdictions ?? []).filter(row => row.active)}
+      locationsPending={provisioningOptionsQuery.isPending}
+      locationsError={provisioningOptionsQuery.error ? getSupabaseError(provisioningOptionsQuery.error) : null}
+      onChange={invalidateAdmin}
+    />}
     {section === 'government' && <GovernmentPage
        jurisdictions={(provisioningOptionsQuery.data?.jurisdictions ?? []).filter(row => row.active)}
       institutions={institutionsQuery.data as InstitutionRow[] | undefined}

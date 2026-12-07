@@ -425,6 +425,15 @@ export interface Database {
         Args: { p_user_id: string; p_status: string; p_reason: string }
         Returns: undefined
       }
+      admin_register_lodge: {
+        Args: { p_name: string; p_owner: string; p_region: string; p_district: string; p_council: string
+          p_ward: string; p_street: string | null; p_tin: string; p_license_no: string; p_reason: string }
+        Returns: string
+      }
+      admin_approve_lodge: {
+        Args: { p_lodge: string; p_reason: string }
+        Returns: string
+      }
       review_owner_application: {
         Args: { p_application_id: string; p_decision: string; p_reason: string }
         Returns: string | null

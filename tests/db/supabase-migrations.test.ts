@@ -706,6 +706,89 @@ describe('Supabase migrations and access controls', () => {
       select public.admin_set_account_status('${ids.admin}', 'SUSPENDED', 'Last admin protection')
     `, 'last active system administrator')
   }, 30_000)
+  it('registers and approves lodges only through audited MFA administrator actions', async () => {
+    const geo = (suffix: string) => '60000000-0000-4000-8000-0000000000' + suffix
+    const admin = '30000000-0000-4000-8000-000000000020'
+    const tin = '911-222-333'
+    const registration = (owner = ids.owner, district = geo('05'), license = 'ADMIN-LODGE-001') => `
+      select public.admin_register_lodge(
+        'Registered Lodge', '${owner}', '${geo('01')}', '${district}', '${geo('03')}', '${geo('07')}',
+        'Market Street', '${tin}', '${license}', 'Reviewed registration paperwork'
+      ) as lodge_id
+    `
+    const actAs = async (user: string, aal = 'aal2') => {
+      await database.query(`select set_config('request.jwt.claim.sub', $1, false),
+        set_config('request.jwt.claims', $2, false)`, [user, JSON.stringify({ sub: user, aal })])
+    }
+
+    await database.exec('reset role')
+    try {
+      await database.query("insert into auth.users(id,email,email_confirmed_at) values ($1,'registration-admin@example.test',now())", [admin])
+      await database.query("insert into public.profiles(user_id,role) values ($1,'SYSTEM_ADMIN')", [admin])
+
+      await database.exec('set role anon')
+      await expectSqlError(database, registration(), 'permission denied')
+      await expectSqlError(database, `select public.admin_approve_lodge('${ids.lodgeOne}', 'Review')`, 'permission denied')
+      await database.exec('set role authenticated')
+      await actAs(ids.owner)
+      await expectSqlError(database, registration(), 'Active system administrator with MFA')
+      await actAs(admin, 'aal1')
+      await expectSqlError(database, registration(), 'Active system administrator with MFA')
+      await actAs(admin)
+      await expectSqlError(database, registration(ids.receptionist), 'active, email-verified lodge owner')
+      await expectSqlError(database, registration(ids.owner, geo('06')), 'active Region, District, Council and Ward')
+
+      const { rows: [{ lodge_id: lodgeId }] } = await database.query<{ lodge_id: string }>(registration())
+      const approve = `select public.admin_approve_lodge('${lodgeId}', 'Confirmed business records')`
+      await expectSqlError(database, registration(ids.owner, geo('05'), 'OTHER-LICENCE'), 'lodges_tin_key')
+      const pending = await database.query(`
+        select l.status, l.region, l.district, l.council, l.ward, l.jurisdiction_id,
+               o.status as ownership, m.status as membership
+        from public.lodges l join public.lodge_ownership o on o.lodge_id = l.id
+        left join public.lodge_memberships m on m.lodge_id = l.id and m.user_id = o.owner_user_id
+        where l.id = $1`, [lodgeId])
+      expect(pending.rows).toEqual([{
+        status: 'PENDING_APPROVAL', region: 'Test Region', district: 'Test District', council: 'Test Council',
+        ward: 'Central', jurisdiction_id: geo('07'), ownership: 'PENDING', membership: null
+      }])
+
+      await actAs(ids.owner)
+      expect((await database.query('select id from public.lodges where id = $1', [lodgeId])).rows).toEqual([])
+      await expectSqlError(database, approve, 'Active system administrator with MFA')
+      await actAs(admin, 'aal1')
+      await expectSqlError(database, approve, 'Active system administrator with MFA')
+      await actAs(admin)
+      await database.query("select public.admin_set_jurisdiction_active($1, false, 'Test inactive ward')", [geo('07')])
+      await expectSqlError(database, approve, 'must still be an active hierarchy')
+      await database.query("select public.admin_set_jurisdiction_active($1, true, 'Restore ward')", [geo('07')])
+      await database.query("select public.admin_set_account_status($1, 'SUSPENDED', 'Test suspended owner')", [ids.owner])
+      await expectSqlError(database, approve, 'must still be active and email-verified')
+      await database.query("select public.admin_set_account_status($1, 'ACTIVE', 'Restore owner')", [ids.owner])
+
+      await database.query(approve)
+      await expectSqlError(database, approve, 'Lodge is not pending approval')
+      const active = await database.query(`
+        select l.status, o.status as ownership, o.verified_by, m.status as membership, p.lodge_id as primary_lodge
+        from public.lodges l join public.lodge_ownership o on o.lodge_id = l.id
+        join public.lodge_memberships m on m.lodge_id = l.id and m.user_id = o.owner_user_id
+        join public.profiles p on p.user_id = o.owner_user_id where l.id = $1`, [lodgeId])
+      expect(active.rows).toEqual([{
+        status: 'ACTIVE', ownership: 'ACTIVE', verified_by: admin, membership: 'ACTIVE', primary_lodge: ids.lodgeOne
+      }])
+      const audit = await database.query(`
+        select actor_id, action, reason from public.administrative_audit_logs
+        where target_id = $1 order by id`, [lodgeId])
+      expect(audit.rows).toEqual([
+        { actor_id: admin, action: 'LODGE_REGISTERED', reason: 'Reviewed registration paperwork' },
+        { actor_id: admin, action: 'LODGE_APPROVED', reason: 'Confirmed business records' }
+      ])
+      await actAs(ids.owner)
+      expect((await database.query('select id from public.lodges where id = $1', [lodgeId])).rows).toEqual([{ id: lodgeId }])
+    } finally {
+      await database.exec('reset role')
+    }
+  })
+
 })
 
 async function expectSqlError(database: PGlite, sql: string, message: string) {
