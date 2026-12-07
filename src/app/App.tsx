@@ -19,6 +19,7 @@ import { AuthLayout } from '../components/AuthLayout'
 import { PasswordField, SelectField, SubmitButton, TextField } from '../components/FormField'
 import { Drawer } from '../components/Drawer'
 import { ReceiptsPage, ReceptionPaymentsPage } from './reception/PaymentCollection'
+import { ReservationsPage, ShiftPage } from './reception/ReservationsAndShift'
 
 // Role portals are loaded on demand so the login and registration shell stays small.
 // Keep every portal behind this boundary; eager imports here push recharts-scale
@@ -453,6 +454,8 @@ function PortalPage() {
     if (location.pathname === '/reception/ledger') return <GuestRegisterPage lodgeId={lodgeId} />
     if (location.pathname === '/reception/payments') return <ReceptionPaymentsPage lodgeId={lodgeId} />
     if (location.pathname === '/reception/receipts') return <ReceiptsPage lodgeId={lodgeId} />
+    if (location.pathname === '/reception/reservations') return <ReservationsPage lodgeId={lodgeId} />
+    if (location.pathname === '/reception/shift') return <ShiftPage lodgeId={lodgeId} />
   }
 
   if (location.pathname.endsWith('/rooms') && role === 'RECEPTIONIST') {
