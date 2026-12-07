@@ -611,7 +611,8 @@ export function SystemAdminPortal() {
     setSettingBusy(true)
     setSettingError(null)
     try {
-      const { error } = await supabase.rpc('admin_create_government_institution', {
+      const { error } = await supabase.rpc('admin_create_government_institution_scoped', {
+        p_jurisdiction: String(values.get('ward') || values.get('council') || values.get('district') || values.get('region') || ''),
         p_name: String(values.get('name') ?? '').trim(),
         p_type: String(values.get('type') ?? ''),
         p_reason: String(values.get('reason') ?? '').trim()
@@ -1008,6 +1009,7 @@ export function SystemAdminPortal() {
 
     {section === 'lodges' && <LodgesPage rows={lodgesQuery.data} pending={lodgesQuery.isPending} error={lodgesQuery.error ? getSupabaseError(lodgesQuery.error) : null} />}
     {section === 'government' && <GovernmentPage
+       jurisdictions={(provisioningOptionsQuery.data?.jurisdictions ?? []).filter(row => row.active)}
       institutions={institutionsQuery.data as InstitutionRow[] | undefined}
       institutionsPending={institutionsQuery.isPending}
       institutionsError={institutionsQuery.error ? getSupabaseError(institutionsQuery.error) : null}
