@@ -351,6 +351,10 @@ export interface Database {
         Returns: { applied_rate: number; calculated_amount: number; legal_source: string }[]
       }
       create_inspection: { Args: { p_lodge: string; p_notes: string }; Returns: string }
+      create_levy_assessment: {
+        Args: { p_lodge: string; p_period: string; p_turnover: number; p_request: string }
+        Returns: string
+      }
       create_audit_notice: {
         Args: { p_lodge: string; p_notice_type: string; p_reference: string; p_reason_code: string }
         Returns: string

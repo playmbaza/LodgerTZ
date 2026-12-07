@@ -27,6 +27,9 @@ import { ReservationsPage, ShiftPage } from './reception/ReservationsAndShift'
 // its suspends are caught by the outer <Suspense> around <Routes>.
 const SystemAdminPortal = lazy(() => import('./SystemAdminPortal').then((module) => ({ default: module.SystemAdminPortal })))
 const LodgeDirectory = lazy(() => import('./portal/LodgeDirectory').then((module) => ({ default: module.LodgeDirectory })))
+const LevyPage = lazy(() => import('./council/CouncilWorkspace').then((module) => ({ default: module.LevyPage })))
+const CollectionsPage = lazy(() => import('./council/CouncilWorkspace').then((module) => ({ default: module.CollectionsPage })))
+const InspectionsPage = lazy(() => import('./council/CouncilWorkspace').then((module) => ({ default: module.InspectionsPage })))
 const OwnerOnboardingPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.OwnerOnboardingPage })))
 const OwnerStaffPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.OwnerStaffPage })))
 const SetPasswordPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.SetPasswordPage })))
@@ -79,7 +82,7 @@ const supportedBackendRoutes: Record<Role, string[]> = {
   ],
   RECEPTIONIST: ['/reception/dashboard', '/reception/rooms', '/reception/ledger', '/reception/payments', '/reception/reservations', '/reception/receipts', '/reception/shift'],
   LODGE_OWNER: ['/owner/dashboard', '/owner/guest-ledger', '/owner/revenue', '/owner/staff'],
-  COUNCIL_OFFICER: ['/council/dashboard', '/council/lodges'],
+  COUNCIL_OFFICER: ['/council/dashboard', '/council/lodges', '/council/levies', '/council/collections', '/council/inspections'],
   TRA_OFFICER: ['/tra/dashboard', '/tra/taxpayers']
 }
 
@@ -506,6 +509,12 @@ function PortalPage() {
         ])
       }} />}
     </>
+  }
+
+  if (backendMode && role === 'COUNCIL_OFFICER') {
+    if (location.pathname === '/council/levies') return <LevyPage />
+    if (location.pathname === '/council/collections') return <CollectionsPage />
+    if (location.pathname === '/council/inspections') return <InspectionsPage />
   }
 
   if (location.pathname.includes('/lodges') || location.pathname.includes('/taxpayers')) {

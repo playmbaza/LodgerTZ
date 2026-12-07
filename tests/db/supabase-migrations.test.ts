@@ -876,6 +876,40 @@ describe('Supabase migrations and access controls', () => {
     }
   })
 
+
+  it('lets council officers save levy estimates and record collections without over-collecting', async () => {
+    await database.query(`select set_config('request.jwt.claim.sub', $1, false)`, [ids.council])
+    await database.query(`
+      insert into public.statutory_rates(council, rate, effective_from, legal_source, verified)
+      values ('Test Council', 0.005, '2026-01-01', 'Fictional test levy order', true)
+    `)
+    const estimateRequest = '40000000-0000-4000-8000-000000000031'
+    const estimateSql = (request: string, turnover: number) =>
+      `select public.create_levy_assessment('${ids.lodgeOne}', '2026-12-01', ${turnover}, '${request}') as id`
+    const estimate = await database.query<{ id: string }>(estimateSql(estimateRequest, 1000000))
+    expect((await database.query<{ id: string }>(estimateSql(estimateRequest, 1000000))).rows[0].id).toBe(estimate.rows[0].id)
+    expect((await database.query<{ id: string }>(estimateSql('40000000-0000-4000-8000-000000000032', 1000000))).rows[0].id).toBe(estimate.rows[0].id)
+    const amount = await database.query<{ calculated_amount: number; legal_source: string }>(`
+      select calculated_amount, legal_source from public.municipal_levy_assessments where id = $1
+    `, [estimate.rows[0].id])
+    expect(Number(amount.rows[0].calculated_amount)).toBe(5000)
+    expect(amount.rows[0].legal_source).toBe('Fictional test levy order')
+    await expectSqlError(database, estimateSql('40000000-0000-4000-8000-000000000033', 2000000), 'different turnover')
+
+    const collectSql = (request: string, value: number) =>
+      `select public.record_levy_collection('${estimate.rows[0].id}', ${value}, 'Fictional receipt 1', '${request}') as id`
+    const firstCollection = await database.query<{ id: string }>(collectSql('40000000-0000-4000-8000-000000000034', 3000))
+    expect((await database.query<{ id: string }>(collectSql('40000000-0000-4000-8000-000000000034', 3000))).rows[0].id).toBe(firstCollection.rows[0].id)
+    await expectSqlError(database, collectSql('40000000-0000-4000-8000-000000000035', 2001), 'exceeds the outstanding levy balance')
+    await database.query(collectSql('40000000-0000-4000-8000-000000000036', 2000))
+    await expectSqlError(database, collectSql('40000000-0000-4000-8000-000000000037', 1), 'exceeds the outstanding levy balance')
+
+    await database.query(`select set_config('request.jwt.claim.sub', $1, false)`, [ids.owner])
+    await expectSqlError(database, `
+      select public.create_levy_assessment('${ids.lodgeOne}', '2027-01-01', 1000, '40000000-0000-4000-8000-000000000038')
+    `, 'Forbidden')
+    await database.query(`select set_config('request.jwt.claim.sub', $1, false)`, [ids.council])
+  })
 })
 
 async function expectSqlError(database: PGlite, sql: string, message: string) {
