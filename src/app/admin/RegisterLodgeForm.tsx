@@ -5,6 +5,8 @@ import { SubmitButton, TextField } from '../../components/FormField'
 import { JurisdictionFields } from '../../components/JurisdictionFields'
 import { getSupabaseError, supabase } from '../../lib/supabase'
 
+type OwnerRow = { user_id: string; full_name: string | null; email: string | null; account_status: string; email_verified: boolean }
+
 export type LodgeJurisdiction = { id: string; parent_id: string | null; level: string; name: string }
 
 export function RegisterLodgeForm({ jurisdictions, locationsPending, locationsError, onClose, onRegistered }: {
@@ -17,13 +19,15 @@ export function RegisterLodgeForm({ jurisdictions, locationsPending, locationsEr
   const [location, setLocation] = useState({ region: '', district: '', council: '', ward: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [owner, setOwner] = useState('')
   const owners = useQuery({
     queryKey: ['admin-lodge-registration-owners'],
     queryFn: async () => {
       const client = supabase
       if (!client) throw new Error('Supabase is not configured.')
-      const fetchPage = (offset: number) => client.from('profiles').select('user_id,full_name,email')
-        .eq('role', 'LODGE_OWNER').eq('account_status', 'ACTIVE').eq('email_verified', true)
+      const fetchPage = (offset: number) => client.from('profiles')
+        .select('user_id,full_name,email,account_status,email_verified')
+        .eq('role', 'LODGE_OWNER')
         .order('full_name').order('user_id').range(offset, offset + 499)
       const first = await fetchPage(0)
       if (first.error) throw first.error
@@ -36,6 +40,18 @@ export function RegisterLodgeForm({ jurisdictions, locationsPending, locationsEr
       return rows
     }
   })
+  const ownerRows = owners.data ?? []
+  const eligible = (row: OwnerRow) => row.account_status === 'ACTIVE' && row.email_verified
+  const ownerReason = (row: OwnerRow) => row.account_status !== 'ACTIVE'
+    ? `account ${row.account_status.toLowerCase().replace(/_/g, ' ')}`
+    : 'email not verified'
+  const selected = ownerRows.find(row => row.user_id === owner)
+  const ineligibleCount = ownerRows.filter(row => !eligible(row)).length
+  const blockers: string[] = []
+  if (owners.isPending) blockers.push('loading lodge owners')
+  else if (ownerRows.length === 0) blockers.push('no lodge owner account exists yet')
+  else if (!owner) blockers.push('choose an active, email-verified lodge owner')
+  if (!location.ward) blockers.push('choose the ward')
 
   const register = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -61,18 +77,25 @@ export function RegisterLodgeForm({ jurisdictions, locationsPending, locationsEr
   }
 
   const loadError = locationsError || (owners.error ? getSupabaseError(owners.error) : null)
+  const submitBlocked = !!loadError || blockers.length > 0
   return <Drawer eyebrow="Lodges" title="Register lodge" onClose={() => { if (!busy) onClose() }}>
     <form className="form-stack" onSubmit={(event) => void register(event)}>
       <TextField label="Lodge name" name="name" minLength={2} maxLength={200} required />
       <label>Existing lodge owner
-        <select name="owner" required defaultValue="" disabled={!owners.data?.length}>
+        <select name="owner" required value={owner} onChange={(event) => setOwner(event.target.value)}
+          disabled={owners.isPending || ownerRows.length === 0}>
           <option value="" disabled>{owners.isPending ? 'Loading owners…' : 'Select an owner'}</option>
-          {owners.data?.map(owner => <option key={owner.user_id} value={owner.user_id}>
-            {[owner.full_name, owner.email].filter(Boolean).join(' · ') || owner.user_id}
+          {ownerRows.map(row => <option key={row.user_id} value={row.user_id} disabled={!eligible(row)}>
+            {[row.full_name, row.email].filter(Boolean).join(' · ') || row.user_id}
+            {eligible(row) ? '' : ` (${ownerReason(row)})`}
           </option>)}
         </select>
       </label>
-      {owners.data?.length === 0 && <p>No active, email-verified owners are available.</p>}
+      {!owners.isPending && ownerRows.length === 0 && <p>No lodge owner account exists yet. Create and activate one first.</p>}
+      {ineligibleCount > 0 && <p>{ineligibleCount === ownerRows.length
+        ? 'Every lodge owner account is inactive or unverified, so none can be selected.'
+        : `${ineligibleCount} lodge owner account(s) are inactive or unverified and cannot be selected.`}</p>}
+      {selected && !eligible(selected) && <p role="alert">{selected.full_name || selected.email} is not eligible: {ownerReason(selected)}.</p>}
       {locationsPending && <p role="status">Loading locations…</p>}
       <JurisdictionFields rows={jurisdictions} value={location} onChange={setLocation} />
       <TextField label="Street or address" name="street" maxLength={200} />
@@ -80,7 +103,8 @@ export function RegisterLodgeForm({ jurisdictions, locationsPending, locationsEr
       <TextField label="Business licence number" name="licence" maxLength={100} required />
       <TextField label="Reason for registration" name="reason" minLength={3} maxLength={500} required />
       {(loadError || error) && <p className="form-error" role="alert">{loadError || error}</p>}
-      <SubmitButton busy={busy} disabled={!!loadError || !owners.data?.length || !location.ward}
+      {blockers.length > 0 && !loadError && <p role="status">Cannot submit yet: {blockers.join('; ')}.</p>}
+      <SubmitButton busy={busy} disabled={submitBlocked}
         idle="Submit for approval" pending="Registering…" />
     </form>
   </Drawer>
