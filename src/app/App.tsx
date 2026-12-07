@@ -30,6 +30,11 @@ const LodgeDirectory = lazy(() => import('./portal/LodgeDirectory').then((module
 const LevyPage = lazy(() => import('./council/CouncilWorkspace').then((module) => ({ default: module.LevyPage })))
 const CollectionsPage = lazy(() => import('./council/CouncilWorkspace').then((module) => ({ default: module.CollectionsPage })))
 const InspectionsPage = lazy(() => import('./council/CouncilWorkspace').then((module) => ({ default: module.InspectionsPage })))
+const OwnerRoomsPage = lazy(() => import('./owner/OwnerWorkspace').then((module) => ({ default: module.OwnerRoomsPage })))
+const OwnerCompliancePage = lazy(() => import('./owner/OwnerWorkspace').then((module) => ({ default: module.OwnerCompliancePage })))
+const OwnerStaffLogsPage = lazy(() => import('./owner/OwnerWorkspace').then((module) => ({ default: module.OwnerStaffLogsPage })))
+const OwnerReportsPage = lazy(() => import('./owner/OwnerWorkspace').then((module) => ({ default: module.OwnerReportsPage })))
+const OwnerSettingsPage = lazy(() => import('./owner/OwnerWorkspace').then((module) => ({ default: module.OwnerSettingsPage })))
 const OwnerOnboardingPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.OwnerOnboardingPage })))
 const OwnerStaffPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.OwnerStaffPage })))
 const SetPasswordPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.SetPasswordPage })))
@@ -81,7 +86,7 @@ const supportedBackendRoutes: Record<Role, string[]> = {
     '/admin/audit-logs', '/admin/system-health', '/admin/settings'
   ],
   RECEPTIONIST: ['/reception/dashboard', '/reception/rooms', '/reception/ledger', '/reception/payments', '/reception/reservations', '/reception/receipts', '/reception/shift'],
-  LODGE_OWNER: ['/owner/dashboard', '/owner/guest-ledger', '/owner/revenue', '/owner/staff'],
+  LODGE_OWNER: ['/owner/dashboard', '/owner/guest-ledger', '/owner/revenue', '/owner/staff', '/owner/rooms', '/owner/staff-logs', '/owner/compliance', '/owner/reports', '/owner/settings'],
   COUNCIL_OFFICER: ['/council/dashboard', '/council/lodges', '/council/levies', '/council/collections', '/council/inspections'],
   TRA_OFFICER: ['/tra/dashboard', '/tra/taxpayers']
 }
@@ -509,6 +514,14 @@ function PortalPage() {
         ])
       }} />}
     </>
+  }
+
+  if (backendMode && role === 'LODGE_OWNER') {
+    if (location.pathname === '/owner/rooms') return <OwnerRoomsPage lodgeId={lodgeId} />
+    if (location.pathname === '/owner/staff-logs') return <OwnerStaffLogsPage lodgeId={lodgeId} />
+    if (location.pathname === '/owner/compliance') return <OwnerCompliancePage lodgeId={lodgeId} />
+    if (location.pathname === '/owner/reports') return <OwnerReportsPage lodgeId={lodgeId} />
+    if (location.pathname === '/owner/settings') return <OwnerSettingsPage lodgeId={lodgeId} />
   }
 
   if (backendMode && role === 'COUNCIL_OFFICER') {
