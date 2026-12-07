@@ -392,6 +392,7 @@ export function OwnerStaffPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
+  const [createdLogin, setCreatedLogin] = useState<string | null>(null)
   const [staffReason, setStaffReason] = useState('')
 
   const lodgesQuery = useQuery({
@@ -422,9 +423,10 @@ export function OwnerStaffPage() {
     }
   })
 
-  const invite = async (event: React.FormEvent<HTMLFormElement>) => {
+  const createAccess = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!supabase || !selectedLodgeId) {
+    if (busy) return
+    if (!supabase || !selectedLodge) {
       setError('Choose a lodge first.')
       return
     }
@@ -433,23 +435,28 @@ export function OwnerStaffPage() {
     setBusy(true)
     setError(null)
     setMessage(null)
+    setCreatedLogin(null)
     try {
-      const { error: inviteError } = await supabase.functions.invoke('admin-provision-user', {
+      const { data, error: createError } = await supabase.functions.invoke('admin-provision-user', {
         body: {
-          email: String(values.get('email') ?? '').trim(),
+          mode: 'owner-create-receptionist',
+          password: String(values.get('password') ?? ''),
           fullName: String(values.get('fullName') ?? '').trim(),
-          role: 'RECEPTIONIST',
-          lodgeId: selectedLodgeId,
+          lodgeId: selectedLodge.id,
           jobTitle: String(values.get('jobTitle') ?? '').trim(),
           employeeNumber: String(values.get('employeeNumber') ?? '').trim(),
-          reason: String(values.get('reason') ?? '').trim(),
           idempotencyKey: requestId.current
         }
       })
-      if (inviteError) throw inviteError
+      if (createError) {
+        const response = (createError as { context?: Response }).context
+        const result = await response?.json().catch(() => null)
+        throw new Error(typeof result?.error === 'string' ? result.error : getSupabaseError(createError))
+      }
+      if (typeof data?.login !== 'string') throw new Error('Account setup did not return a sign-in ID. Retry with the same details.')
       requestId.current = crypto.randomUUID()
       form.reset()
-      setMessage('Invitation sent. Access turns on once the receptionist verifies their email.')
+      setCreatedLogin(data.login)
       await queryClient.invalidateQueries({ queryKey: ['owner-staff', selectedLodgeId] })
     } catch (requestError) {
       setError(getSupabaseError(requestError))
@@ -492,7 +499,7 @@ export function OwnerStaffPage() {
 
   return <>
     <div className="section-heading">
-      <div><h2 className="panel-title">Receptionists</h2><p className="muted-text">Invite and manage receptionists for each lodge you own.</p></div>
+      <div><h2 className="panel-title">Receptionists</h2><p className="muted-text">Create and manage receptionist access for each lodge you own.</p></div>
     </div>
     {lodges.length > 1 && <label className="lodge-picker">Lodge
       <select value={selectedLodgeId ?? ''} onChange={(event) => setChosenLodge(event.target.value)}>
@@ -503,17 +510,23 @@ export function OwnerStaffPage() {
     {error && <p className="form-error" role="alert">{error}</p>}
     {message && <p className="form-success" role="status">{message}</p>}
 
+    {createdLogin && <div className="panel" role="status">
+      <p>Receptionist access is ready. Enter this sign-in ID in the email or phone field on the sign-in page.</p>
+      <p><strong>{createdLogin}</strong></p>
+      <p>Share the ID and the password you set privately with the receptionist.</p>
+    </div>}
+
     <section className="panel">
-      <h2 className="panel-title">Invite a receptionist{selectedLodge ? ` for ${selectedLodge.name}` : ''}</h2>
-      <form className="form-stack" onSubmit={(event) => void invite(event)} noValidate>
+      <h2 className="panel-title">Create receptionist access{selectedLodge ? ` for ${selectedLodge.name}` : ''}</h2>
+      <form className="form-stack" onSubmit={(event) => void createAccess(event)}>
         <div className="form-grid">
           <TextField name="fullName" label="Full name" required minLength={2} maxLength={120} autoComplete="off" />
-          <TextField name="email" type="email" label="Email" required maxLength={254} autoComplete="off" />
+          <PasswordField name="password" label="Initial password" required minLength={12} maxLength={72}
+            autoComplete="new-password" hint="Use at least 12 characters. If you retry after an error, use the same password." />
           <TextField name="jobTitle" label="Job title" defaultValue="Receptionist" required maxLength={120} />
           <TextField name="employeeNumber" label="Employee number (optional)" maxLength={80} />
-          <TextField name="reason" label="Note (optional)" maxLength={500} />
         </div>
-        <div><SubmitButton busy={busy} disabled={!selectedLodgeId} className="primary" idle="Send invitation" pending="Sending…" /></div>
+        <div><SubmitButton busy={busy} disabled={!selectedLodge} className="primary" idle="Create access" pending="Creating…" /></div>
       </form>
     </section>
 
@@ -526,7 +539,7 @@ export function OwnerStaffPage() {
       {staffQuery.isPending
         ? <SkeletonTable columns={4} />
         : (staffQuery.data ?? []).length === 0
-          ? <EmptyState title="No receptionists yet" description="Invite a receptionist above. They appear here once they join." />
+          ? <EmptyState title="No receptionists yet" description="Create a receptionist login above to give someone access." />
           : <div className="table-wrap"><table>
             <thead><tr><th>Person</th><th>Job title</th><th>Status</th><th>Action</th></tr></thead>
             <tbody>

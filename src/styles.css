@@ -353,3 +353,30 @@ code{font-family:var(--font-mono);font-size:12px;color:var(--text-muted)}
   .receipt-print-area,.receipt-print-area *{visibility:visible!important}
   .receipt-print-area{position:fixed;inset:0;margin:0;padding:12mm;border:0;border-radius:0;box-shadow:none}
 }
+/* ---------- Reception: multi-guest & operations ---------- */
+.quick-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
+.quick-action{display:inline-flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-2);color:var(--accent-strong);font-weight:600;font-size:14px;cursor:pointer;transition:background-color var(--ease),border-color var(--ease)}
+.quick-action:hover{background:var(--accent-soft);border-color:var(--border-strong)}
+.room-actions{display:flex;gap:8px;margin-top:12px}
+.room-actions button{flex:1;margin-top:0}
+.guest-card{position:relative;border:1px solid var(--border);border-radius:var(--radius-lg);padding:14px;margin:14px 0;background:var(--surface-2)}
+.guest-card legend{font-weight:600;font-size:14px;padding:0 6px}
+.guest-card .ghost{position:absolute;top:10px;right:10px;background:transparent;border:0;color:var(--danger-fg);cursor:pointer}
+.add-guest{display:inline-flex;align-items:center;gap:8px;margin-top:4px}
+.stay-guest-list{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:8px}
+.stay-guest-list li{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface)}
+.stay-guest-list li.is-closed{opacity:.65}
+.stay-guest-list li>div{display:grid;gap:2px;min-width:0}
+.stay-guest-list b{font-weight:600}
+.stay-guest-list small{color:var(--text-muted);font-size:12px}
+.stay-guest-list .status-pill{margin-left:6px}
+.stay-guest-actions{display:flex;flex-direction:column;gap:6px;flex-shrink:0}
+.row-actions{display:flex;gap:6px}
+.pager{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:14px}
+.receipt-detail{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px;margin:0}
+.receipt-detail div{display:flex;flex-direction:column;min-width:0}
+.receipt-detail dt{font-size:12px;color:var(--text-muted)}
+.receipt-detail dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.receipt-issued{display:grid;gap:8px;justify-items:center;text-align:center;padding:10px}
+.receipt-issued h3{margin:0}
+@media(max-width:640px){.receipt-detail{grid-template-columns:1fr}.stay-guest-list li{flex-direction:column}.stay-guest-actions{flex-direction:row}}

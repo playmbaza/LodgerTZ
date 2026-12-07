@@ -1,10 +1,14 @@
 import { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
 import { Kpi } from '../../components/Kpi'
 import { Drawer } from '../../components/Drawer'
 import { EmptyState } from '../../components/EmptyState'
 import { StatusPill } from '../../components/StatusPill'
 import { SkeletonKpiRow, SkeletonTable } from '../../components/Skeleton'
+import { getSupabaseError, supabase } from '../../lib/supabase'
+import { SubmitButton, TextField } from '../../components/FormField'
+import { RegisterLodgeForm, type LodgeJurisdiction } from './RegisterLodgeForm'
 import { humanize, shortId } from '../../lib/format'
 
 export type LodgeRow = {
@@ -27,10 +31,60 @@ function location(row: LodgeRow) {
   return [row.region, row.district, row.council, row.ward].filter(Boolean).join(' · ') || '—'
 }
 
-export function LodgesPage({ rows, pending, error }: { rows: LodgeRow[] | undefined; pending: boolean; error: string | null }) {
+export function LodgesPage({ rows, pending, error, jurisdictions, locationsPending, locationsError, onChange }: {
+  rows: LodgeRow[] | undefined
+  pending: boolean
+  error: string | null
+  jurisdictions: LodgeJurisdiction[]
+  locationsPending: boolean
+  locationsError: string | null
+  onChange: () => Promise<void>
+}) {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('ALL')
   const [selected, setSelected] = useState<LodgeRow | null>(null)
+  const [registering, setRegistering] = useState(false)
+  const [approvalBusy, setApprovalBusy] = useState(false)
+  const [approvalError, setApprovalError] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+
+  const pendingOwner = useQuery({
+    queryKey: ['admin-lodge-pending-owner', selected?.id],
+    enabled: selected?.status === 'PENDING_APPROVAL',
+    queryFn: async () => {
+      if (!supabase || !selected) throw new Error('Lodge details are unavailable.')
+      const { data: ownership, error: ownershipError } = await supabase.from('lodge_ownership')
+        .select('owner_user_id').eq('lodge_id', selected.id).eq('status', 'PENDING').maybeSingle()
+      if (ownershipError) throw ownershipError
+      if (!ownership) return null
+      const { data: owner, error: ownerError } = await supabase.from('profiles')
+        .select('full_name,email').eq('user_id', ownership.owner_user_id).single()
+      if (ownerError) throw ownerError
+      return [owner.full_name, owner.email].filter(Boolean).join(' · ') || ownership.owner_user_id
+    }
+  })
+
+  const approve = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!selected || !supabase || approvalBusy) return
+    const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim()
+    setApprovalBusy(true)
+    setApprovalError(null)
+    try {
+      const { error: requestError } = await supabase.rpc('admin_approve_lodge', {
+        p_lodge: selected.id, p_reason: reason
+      })
+      if (requestError) throw requestError
+      setMessage(`${selected.name} is now active.`)
+      setSelected(null)
+      void onChange()
+    } catch (requestError) {
+      setApprovalError(getSupabaseError(requestError))
+    } finally {
+      setApprovalBusy(false)
+    }
+  }
+
   const all = useMemo(() => rows ?? [], [rows])
 
   const statusOf = (row: LodgeRow) => (row.status ?? 'UNKNOWN').toUpperCase()
@@ -56,6 +110,7 @@ export function LodgesPage({ rows, pending, error }: { rows: LodgeRow[] | undefi
 
       {error && <p className="form-error" role="alert">{error}</p>}
 
+      {message && <p role="status">{message}</p>}
       <section className="panel">
         <div className="users-toolbar">
           <label className="search-box">
@@ -67,6 +122,7 @@ export function LodgesPage({ rows, pending, error }: { rows: LodgeRow[] | undefi
             <option value="ALL">All statuses</option>
             {statuses.map((value) => <option key={value} value={value}>{humanize(value)}</option>)}
           </select>
+          <button type="button" className="primary" onClick={() => setRegistering(true)}>Register lodge</button>
         </div>
 
         {pending
@@ -74,13 +130,13 @@ export function LodgesPage({ rows, pending, error }: { rows: LodgeRow[] | undefi
           : filtered.length === 0
             ? <EmptyState
               title={all.length === 0 ? 'No lodges registered yet' : 'No lodges match these filters'}
-              description={all.length === 0 ? 'Lodges appear here after an owner application is approved.' : 'Clear the search or choose another status.'}
+              description={all.length === 0 ? 'Register a lodge or review an owner application.' : 'Clear the search or choose another status.'}
             />
             : <div className="table-wrap"><table>
               <thead><tr><th>Business</th><th>TIN</th><th>Location</th><th>Status</th></tr></thead>
               <tbody>
                 {filtered.map((row) => <tr key={row.id}>
-                  <td><button type="button" className="row-link" onClick={() => setSelected(row)}>{row.name}</button><small>{row.license_no ? `Licence ${row.license_no}` : 'No licence number'}</small></td>
+                  <td><button type="button" className="row-link" onClick={() => { setApprovalError(null); setSelected(row) }}>{row.name}</button><small>{row.license_no ? `Licence ${row.license_no}` : 'No licence number'}</small></td>
                   <td>{row.tin ?? '—'}</td>
                   <td>{location(row)}</td>
                   <td><StatusPill value={row.status} /></td>
@@ -89,10 +145,16 @@ export function LodgesPage({ rows, pending, error }: { rows: LodgeRow[] | undefi
             </table></div>}
       </section>
 
+      {registering && <RegisterLodgeForm jurisdictions={jurisdictions} locationsPending={locationsPending}
+        locationsError={locationsError} onClose={() => setRegistering(false)} onRegistered={(name) => {
+          setRegistering(false)
+          setMessage(`${name} was registered and is pending approval.`)
+          void onChange()
+        }} />}
       {selected && <Drawer
         eyebrow="Lodge"
         title={selected.name}
-        onClose={() => setSelected(null)}
+        onClose={() => { if (!approvalBusy) setSelected(null) }}
       >
         <dl className="detail-list">
           <div><dt>Status</dt><dd><StatusPill value={selected.status} /></dd></div>
@@ -104,6 +166,16 @@ export function LodgesPage({ rows, pending, error }: { rows: LodgeRow[] | undefi
           <div><dt>Ward</dt><dd>{selected.ward ?? '—'}</dd></div>
           <div><dt>Jurisdiction</dt><dd title={selected.jurisdiction_id ?? undefined}>{shortId(selected.jurisdiction_id)}</dd></div>
         </dl>
+        {pendingOwner.isFetching && <p role="status">Loading proposed owner…</p>}
+        {pendingOwner.error && <p className="form-error" role="alert">{getSupabaseError(pendingOwner.error)}</p>}
+        {selected.status === 'PENDING_APPROVAL' && pendingOwner.isSuccess && !pendingOwner.data &&
+          <p>No pending owner assignment was found for this lodge.</p>}
+        {selected.status === 'PENDING_APPROVAL' && pendingOwner.data && <form className="form-stack" onSubmit={(event) => void approve(event)}>
+          <p>Proposed owner <strong>{pendingOwner.data}</strong></p>
+          <TextField label="Reason for approval" name="reason" minLength={3} maxLength={500} required />
+          {approvalError && <p className="form-error" role="alert">{approvalError}</p>}
+          <SubmitButton busy={approvalBusy} idle="Approve lodge" pending="Approving…" />
+        </form>}
       </Drawer>}
     </>
   )

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { JurisdictionFields } from '../../components/JurisdictionFields'
 import { Kpi } from '../../components/Kpi'
 import { EmptyState } from '../../components/EmptyState'
 import { StatusPill } from '../../components/StatusPill'
@@ -18,7 +19,8 @@ function formatDate(value: string | null) {
 
 type PendingChange = { institution: InstitutionRow; verified: boolean; active: boolean }
 
-export function GovernmentPage({ institutions, institutionsPending, institutionsError, assignments, assignmentsPending, assignmentsError, busy, onCreate, onSetStatus }: {
+export function GovernmentPage({ jurisdictions, institutions, institutionsPending, institutionsError, assignments, assignmentsPending, assignmentsError, busy, onCreate, onSetStatus }: {
+  jurisdictions: { id: string; parent_id: string | null; level: string; name: string }[]
   institutions: InstitutionRow[] | undefined
   institutionsPending: boolean
   institutionsError: string | null
@@ -29,6 +31,9 @@ export function GovernmentPage({ institutions, institutionsPending, institutions
   onCreate: (event: React.FormEvent<HTMLFormElement>) => Promise<void>
   onSetStatus: (institutionId: string, verified: boolean, active: boolean, reason: string) => Promise<boolean>
 }) {
+  const [type, setType] = useState('COUNCIL')
+  const [location, setLocation] = useState({ region: '', district: '', council: '', ward: '' })
+  const depth = ({ REGIONAL: 1, DISTRICT: 2, COUNCIL: 3, WARD: 4, OTHER: 1 } as Record<string, number>)[type] ?? 1
   const rows = useMemo(() => institutions ?? [], [institutions])
   const [pending, setPending] = useState<PendingChange | null>(null)
 
@@ -47,10 +52,11 @@ export function GovernmentPage({ institutions, institutionsPending, institutions
         <div className="form-grid">
           <TextField name="name" label="Institution name" required minLength={2} maxLength={200} />
           <label>Institution type
-            <select name="type" defaultValue="COUNCIL">
+            <select name="type" value={type} onChange={event => { setType(event.target.value); setLocation({ region: '', district: '', council: '', ward: '' }) }}>
               {institutionTypes.map((type) => <option key={type} value={type}>{humanize(type)}</option>)}
             </select>
           </label>
+          <JurisdictionFields rows={jurisdictions} value={location} onChange={setLocation} depth={depth} />
           <TextField name="reason" label="Reason" required minLength={3} maxLength={500} placeholder="Why this institution is being registered" />
         </div>
         <div><SubmitButton busy={busy} className="primary" idle="Register for verification" pending="Saving…" /></div>
