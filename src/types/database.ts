@@ -396,6 +396,10 @@ export interface Database {
         Args: { p_lodge: string; p_jurisdiction: string; p_reason: string }
         Returns: undefined
       }
+      admin_create_government_institution_scoped: {
+        Args: { p_name: string; p_type: string; p_reason: string; p_jurisdiction: string }
+        Returns: string
+      }
       admin_create_government_institution: {
         Args: { p_name: string; p_type: string; p_reason: string }
         Returns: string
