@@ -2,12 +2,13 @@ type Jurisdiction = { id: string; parent_id: string | null; level: string; name:
 type Selection = { region: string; district: string; council: string; ward: string }
 const levels = ['region', 'district', 'council', 'ward'] as const
 
-export function JurisdictionFields({ rows, value, onChange }: {
+export function JurisdictionFields({ rows, value, onChange, depth = 4 }: {
+  depth?: number
   rows: Jurisdiction[]
   value: Selection
   onChange: (value: Selection) => void
 }) {
-  return <>{levels.map((level, index) => {
+  return <>{levels.slice(0, depth).map((level, index) => {
     const parent = index > 0 ? value[levels[index - 1]] : null
     const options = rows.filter(row => row.level === level.toUpperCase() && (index === 0 || row.parent_id === parent))
     const label = level[0].toUpperCase() + level.slice(1)
