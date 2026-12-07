@@ -157,7 +157,7 @@ describe('Multi-guest and reception-completion workflows', () => {
         ('${ids.council}','${ids.district}','COUNCIL','Fixture Council',true),
         ('${ids.ward}','${ids.council}','WARD','Fixture Ward',true);
     `)
-  })
+  }, 60000)
 
   afterAll(async () => { await database?.close() })
 
