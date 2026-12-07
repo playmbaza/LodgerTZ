@@ -51,10 +51,11 @@ The bootstrap RPC is one-time and executable only by `service_role`; it checks t
 1. Configure the `owner-registration` and `admin-provision-user` Edge Function secrets and deploy those functions only after migration review and staging validation.
 2. Applicants use `/register`; the public function rate-limits hashed email/network identifiers and sends an invitation without exposing whether an account exists.
 3. Invitees set a password at `/set-password`. Auth email confirmation activates eligible invited staff accounts; owner accounts remain pending until business documents and a lodge application are reviewed.
-4. Owners submit lodge details and upload a business license and TIN certificate. Documents are private, limited to 10 MiB and PDF/PNG/JPEG, and accessible only to the applicant and active System Administrators.
-5. Before owner approval, an Administrator must create the region → district → council → ward hierarchy. The approval RPC requires both documents to be verified and the application’s location to exactly match an active ward.
-6. Existing lodges must be explicitly mapped to a matching active ward before jurisdiction-scoped officers can see them. Profile `region`/`council` text alone grants no government access.
-7. Administrators create and verify government institutions, register active TRA offices, and invite officers through the Admin portal. Council and TRA scope comes only from active, verified assignments. Owners can invite or suspend receptionists for their own active lodges.
+4. System Administrators can also use Admin → Lodges → Register lodge to invite a new owner and prepare their first-lodge application in one flow. The owner must verify their email, complete the application, and upload the required documents before approval creates the lodge.
+5. Owners submit lodge details and upload a business license and TIN certificate. Documents are private, limited to 10 MiB and PDF/PNG/JPEG, and accessible only to the applicant and active System Administrators.
+6. Before owner approval, an Administrator must create the region → district → council → ward hierarchy. The approval RPC requires both documents to be verified and the application’s location to exactly match an active ward.
+7. Existing lodges must be explicitly mapped to a matching active ward before jurisdiction-scoped officers can see them. Profile `region`/`council` text alone grants no government access.
+8. Administrators create and verify government institutions, register active TRA offices, and invite officers through the Admin portal. Council and TRA scope comes only from active, verified assignments. Owners can invite or suspend receptionists for their own active lodges.
 
 Do not fabricate official institutional details or claim TRA/GePG integrations. The application stores no government submission result.
 

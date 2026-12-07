@@ -934,9 +934,9 @@ export function SystemAdminPortal() {
                 ).map((jurisdiction) => <option key={jurisdiction.id} value={jurisdiction.id}>{jurisdiction.name}</option>)}
               </select></label>
             </>}
-            {inviteRole !== 'RECEPTIONIST' && <label>Employee number<input name="employeeNumber" required maxLength={80} /></label>}
+            {(inviteRole === 'COUNCIL_OFFICER' || inviteRole === 'TRA_OFFICER') && <label>Employee number<input name="employeeNumber" required maxLength={80} /></label>}
             {inviteRole === 'RECEPTIONIST' && <label>Employee number (optional)<input name="employeeNumber" maxLength={80} /></label>}
-            <label key={inviteRole}>Job title<input name="jobTitle" required minLength={1} maxLength={120} defaultValue={inviteRole === 'RECEPTIONIST' ? 'Receptionist' : ''} /></label>
+            {(inviteRole === 'COUNCIL_OFFICER' || inviteRole === 'TRA_OFFICER' || inviteRole === 'RECEPTIONIST') && <label key={inviteRole}>Job title<input name="jobTitle" required minLength={1} maxLength={120} defaultValue={inviteRole === 'RECEPTIONIST' ? 'Receptionist' : ''} /></label>}
             <label>Audit reason<textarea name="reason" required minLength={3} maxLength={500} /></label>
           </div>
           {provisioningOptionsQuery.error && <ErrorMessage>{getSupabaseError(provisioningOptionsQuery.error)}</ErrorMessage>}

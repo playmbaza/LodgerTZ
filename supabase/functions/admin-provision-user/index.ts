@@ -311,7 +311,7 @@ export default {
         },
       };
     }
-    if (role !== "RECEPTIONIST" && (!employeeNumber || !jobTitle)) {
+    if ((role === "COUNCIL_OFFICER" || role === "TRA_OFFICER") && (!employeeNumber || !jobTitle)) {
       return errorResponse(400, "An employee number and job title are required for government roles.");
     }
 
@@ -389,7 +389,9 @@ export default {
         email_verified: verified,
         full_name: fullName,
         role,
-        account_status: verified ? "ACTIVE" : "PENDING_VERIFICATION",
+        account_status: role === "LODGE_OWNER"
+          ? (verified ? "PENDING_APPROVAL" : "PENDING_VERIFICATION")
+          : (verified ? "ACTIVE" : "PENDING_VERIFICATION"),
         created_by: callerId,
         ...profileScope,
       });
@@ -431,7 +433,10 @@ export default {
     verified = Boolean(latestAuthUser.user.email_confirmed_at);
     if (verified) {
       const { error } = await context.supabaseAdmin.from("profiles")
-        .update({ email_verified: true, account_status: "ACTIVE" })
+        .update({
+          email_verified: true,
+          account_status: role === "LODGE_OWNER" ? "PENDING_APPROVAL" : "ACTIVE",
+        })
         .eq("user_id", authUser.id)
         .eq("account_status", "PENDING_VERIFICATION");
       if (error) return errorResponse(503, "Account activation is temporarily unavailable.");
@@ -465,7 +470,10 @@ export default {
       }
       if (finalAuthUser.user.email_confirmed_at) {
         const { error: activationError } = await context.supabaseAdmin.from("profiles")
-          .update({ email_verified: true, account_status: "ACTIVE" })
+          .update({
+            email_verified: true,
+            account_status: role === "LODGE_OWNER" ? "PENDING_APPROVAL" : "ACTIVE",
+          })
           .eq("user_id", authUser.id)
           .eq("account_status", "PENDING_VERIFICATION");
         if (activationError) return errorResponse(503, "Account activation is temporarily unavailable.");

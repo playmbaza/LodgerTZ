@@ -790,6 +790,80 @@ describe('Supabase migrations and access controls', () => {
     }
   })
 
+  it('creates a pending owner application with a lodge and lets the verified owner complete it', async () => {
+    const admin = '30000000-0000-4000-8000-000000000025'
+    const owner = '30000000-0000-4000-8000-000000000026'
+    const invitation = '91000000-0000-4000-8000-000000000001'
+    const invitationKey = '91000000-0000-4000-8000-000000000002'
+    const ownerRequest = '91000000-0000-4000-8000-000000000003'
+    const tin = '922-333-444'
+    const args = [
+      invitation, '255712345678', 'New Owner Lodge',
+      '60000000-0000-4000-8000-000000000001', '60000000-0000-4000-8000-000000000005',
+      '60000000-0000-4000-8000-000000000003', '60000000-0000-4000-8000-000000000007',
+      'Market Street', tin, 'NEW-OWNER-001', 'New owner lodge registration'
+    ]
+    const createDraft = `select public.admin_create_owner_lodge_application(
+      $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11
+    ) as application_id`
+    const actAs = async (user: string, aal = 'aal2') => {
+      await database.query(`select set_config('request.jwt.claim.sub', $1, false),
+        set_config('request.jwt.claims', $2, false)`, [user, JSON.stringify({ sub: user, aal })])
+    }
+
+    await database.exec('reset role')
+    try {
+      await database.query("insert into auth.users(id,email,email_confirmed_at) values ($1,'combined-admin@example.test',now())", [admin])
+      await database.query("insert into public.profiles(user_id,role) values ($1,'SYSTEM_ADMIN')", [admin])
+      await database.query("insert into auth.users(id,email) values ($1,'combined-owner@example.test')", [owner])
+      await database.query(`
+        insert into public.profiles(user_id,role,account_status,email,email_verified,full_name,created_by)
+        values ($1,'LODGE_OWNER','PENDING_VERIFICATION','combined-owner@example.test',false,'Combined Owner',$2)
+      `, [owner, admin])
+      await database.query(`
+        insert into public.user_invitations(
+          id,auth_user_id,email,intended_role,created_by,idempotency_key,request_fingerprint,expires_at
+        ) values ($1,$2,'combined-owner@example.test','LODGE_OWNER',$3,$4,repeat('b',64),now()+interval '7 days')
+      `, [invitation, owner, admin, invitationKey])
+
+      await database.exec('set role authenticated')
+      await actAs(admin, 'aal1')
+      await expectSqlError(database, createDraft, 'Active system administrator with MFA', args)
+      await actAs(admin)
+      await expectSqlError(database, createDraft, 'active Region, District, Council and Ward', [
+        ...args.slice(0, 4), '60000000-0000-4000-8000-000000000006', ...args.slice(5)
+      ])
+
+      const firstDraft = await database.query<{ application_id: string }>(createDraft, args)
+      const retryDraft = await database.query<{ application_id: string }>(createDraft, args)
+      expect(retryDraft.rows[0].application_id).toBe(firstDraft.rows[0].application_id)
+      await expectSqlError(database, createDraft, 'already exists for this account', [
+        ...args.slice(0, 2), 'Different Lodge', ...args.slice(3)
+      ])
+      expect((await database.query('select id from public.lodges where tin = $1', [tin])).rows).toEqual([])
+      expect((await database.query(`
+        select status from public.owner_registration_applications where id = $1
+      `, [firstDraft.rows[0].application_id])).rows).toEqual([{ status: 'PENDING_VERIFICATION' }])
+
+      await database.exec('reset role')
+      await database.query("update auth.users set email_confirmed_at = now() where id = $1", [owner])
+      await database.exec('set role authenticated')
+      await actAs(owner, 'aal1')
+      await database.query(`
+        select public.submit_owner_application(
+          'Combined Owner','255712345678','New Owner Lodge','Test Region','Test District',
+          'Test Council','Central','Market Street',$1,'NEW-OWNER-001',$2
+        )
+      `, [tin, ownerRequest])
+      expect((await database.query(`
+        select status from public.owner_registration_applications where id = $1
+      `, [firstDraft.rows[0].application_id])).rows).toEqual([{ status: 'PENDING_APPROVAL' }])
+      expect((await database.query('select id from public.lodges where tin = $1', [tin])).rows).toEqual([])
+    } finally {
+      await database.exec('reset role')
+    }
+  })
+
   it('creates two direct receptionist logins at one lodge and enforces owner scope', async () => {
     const fingerprint = 'a'.repeat(64)
     const users = [
@@ -842,10 +916,10 @@ describe('Supabase migrations and access controls', () => {
 
 })
 
-async function expectSqlError(database: PGlite, sql: string, message: string) {
+async function expectSqlError(database: PGlite, sql: string, message: string, params?: unknown[]) {
   let errorMessage = ''
   try {
-    await database.query(sql)
+    await database.query(sql, params)
   } catch (error) {
     errorMessage = error instanceof Error ? error.message : String(error)
   }

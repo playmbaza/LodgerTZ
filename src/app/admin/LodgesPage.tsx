@@ -146,9 +146,11 @@ export function LodgesPage({ rows, pending, error, jurisdictions, locationsPendi
       </section>
 
       {registering && <RegisterLodgeForm jurisdictions={jurisdictions} locationsPending={locationsPending}
-        locationsError={locationsError} onClose={() => setRegistering(false)} onRegistered={(name) => {
+        locationsError={locationsError} onClose={() => setRegistering(false)} onRegistered={(name, ownerInvited) => {
           setRegistering(false)
-          setMessage(`${name} was registered and is pending approval.`)
+          setMessage(ownerInvited
+            ? `Invitation sent. ${name} will be created after the owner verifies their email, completes their application and required document review.`
+            : `${name} was registered and is pending approval.`)
           void onChange()
         }} />}
       {selected && <Drawer

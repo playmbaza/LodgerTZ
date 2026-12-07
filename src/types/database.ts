@@ -430,6 +430,11 @@ export interface Database {
           p_ward: string; p_street: string | null; p_tin: string; p_license_no: string; p_reason: string }
         Returns: string
       }
+      admin_create_owner_lodge_application: {
+        Args: { p_invitation: string; p_phone: string; p_lodge_name: string; p_region: string; p_district: string
+          p_council: string; p_ward: string; p_street: string | null; p_tin: string; p_license_no: string; p_reason: string }
+        Returns: string
+      }
       admin_approve_lodge: {
         Args: { p_lodge: string; p_reason: string }
         Returns: string
