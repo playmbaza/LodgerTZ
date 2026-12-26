@@ -15,7 +15,9 @@ test('mobile guest flow: submit, find via ID, confirm payment, download receipt'
     const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST,GET,OPTIONS'}
     if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers});return}
     let response:unknown
-    if(rpc==='guest_lodge_catalog')response={name:'Test Lodge',enabled:true,rooms:[{id:'20000000-0000-4000-8000-000000000001',number:'101',type:'Standard',rate:30000}]}
+    if(rpc==='guest_find_lodges'){expect(req.postDataJSON().p_search).toBe('Test Lodge');response=[{id:lodge,name:'Test Lodge',region:'Mwanza',district:'Nyamagana'}]}
+    else if(rpc==='guest_find_stay_lodge'){expect(req.postDataJSON().p_code).toBe(code);response=lodge}
+    else if(rpc==='guest_lodge_catalog')response={name:'Test Lodge',enabled:true,rooms:[{id:'20000000-0000-4000-8000-000000000001',number:'101',type:'Standard',rate:30000}]}
     else if(rpc==='guest_submit_checkin'){const body=req.postDataJSON();code=body.p_code;expect(body.p_details.full_name).toBe('Guest Tester');response='30000000-0000-4000-8000-000000000001'}
     else if(rpc==='guest_stay_status'){
       expect(req.postDataJSON().p_code).toBe(code)
@@ -25,8 +27,14 @@ test('mobile guest flow: submit, find via ID, confirm payment, download receipt'
     }else{await route.fulfill({status:404,headers,json:{message:'Unknown mock route'}});return}
     await route.fulfill({headers,json:response})
   })
-  await page.goto('/guest/'+lodge)
-  await page.getByRole('button',{name:/Check in Enter/}).click()
+  await page.goto('/')
+  await expect(page.getByRole('heading',{name:'Welcome to LodgeLedger'})).toBeVisible()
+  await page.getByRole('link',{name:/Check In Enter/}).click()
+  await page.getByLabel('Lodge name or location').fill('Test Lodge')
+  await page.getByRole('button',{name:'Search lodges'}).click()
+  await page.getByRole('link',{name:/Test Lodge/}).click()
+  await expect(page).toHaveURL(new RegExp('/guest/'+lodge))
+  await expect(page.getByRole('heading',{name:'Your details'})).toBeVisible()
   await page.getByLabel('Full name').fill('Guest Tester')
   await page.getByLabel('Mobile number').fill('+14155550123')
   await page.getByLabel('Identification type').selectOption('Passport')
@@ -45,10 +53,12 @@ test('mobile guest flow: submit, find via ID, confirm payment, download receipt'
   await page.getByRole('button',{name:'Refresh status'}).click()
   await expect(page.getByText('Check-in approved')).toBeVisible()
   // Guest leaves the initial screen and returns with their ID.
-  await page.getByRole('button',{name:'Back',exact:true}).click()
-  await page.getByRole('button',{name:/Checkout, payment & receipts/}).click()
+  await page.goto('/')
+  await page.getByRole('link',{name:/Check Out \/ Payment/}).click()
   await page.getByLabel('Guest ID',{exact:true}).fill(code!)
   await page.getByRole('button',{name:'Find my stay'}).click()
+  await expect(page).toHaveURL(/\/guest\/find-stay$/)
+  expect(page.url()).not.toContain(code!)
   await page.getByRole('button',{name:/Check out Confirm your remaining payment/}).click()
   await page.getByLabel('Payment method').selectOption('M-Pesa')
   await page.getByLabel('Transaction reference').fill('TXN-001')

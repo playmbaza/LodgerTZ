@@ -421,3 +421,20 @@ code{font-family:var(--font-mono);font-size:12px;color:var(--text-muted)}
 /* Destructive action button (cancel reservation, remove access) */
 .danger{border:0;border-radius:var(--radius-md);padding:10px 16px;background:var(--danger-bg);color:var(--danger-fg);font-weight:600}
 .danger:disabled{opacity:.6;cursor:not-allowed}
+
+/* Guest-first public homepage and lodge finder. */
+.guest-home { justify-content: center; }
+.guest-link, .guest-brand-link { text-decoration: none; }
+.guest-brand-link { color: inherit; }
+.guest-home .guest-card-shell { gap: 22px; }
+.guest-home .guest-action { transition: background-color .15s, border-color .15s; }
+.guest-home .guest-action:hover { border-color: #087c60; background: #f1f8f4; }
+.guest-home .guest-action.primary-action:hover { background: #06634d; }
+.guest-home-staff { padding-top: 18px; border-top: 1px solid #dbe7e0; }
+.guest-home-staff .guest-action { background: #f7f9f8; min-height: 67px; }
+.guest-qr-tip { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 10px; background: #f1f8f4; color: #315b4a; }
+.guest-qr-tip svg { flex: none; }
+.guest-qr-tip p { font-size: 13px; line-height: 1.5; margin: 0; }
+.guest-home:has(.guest-qr-tip) { justify-content: flex-start; }
+.guest-home .primary.wide { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.guest-home a:focus-visible, .guest-brand-link:focus-visible { outline: 3px solid #8cbfae; outline-offset: 3px; }

@@ -108,3 +108,16 @@ test('new owner registers and signs in immediately without an email confirmation
   expect(calls).toEqual(['register', 'sign-in'])
   await expect(page.getByText(/check your email for a confirmation link/i)).toHaveCount(0)
 })
+
+test('homepage is guest-first and staff login is separate', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Welcome to LodgeLedger' })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Check In Enter/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Check Out \/ Payment/ })).toBeVisible()
+  await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0)
+  await page.getByRole('link', { name: /Login Owner and reception only/ }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Back to guest home' }).click()
+  await expect(page).toHaveURL(/\/$/)
+})

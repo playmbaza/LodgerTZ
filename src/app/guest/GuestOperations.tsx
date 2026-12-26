@@ -39,14 +39,14 @@ export function GuestQRPanel({lodgeId,owner=false}:{lodgeId:string;owner?:boolea
     catch(e){setError(getSupabaseError(e))}finally{setBusy(false)}
   }
   if(settings.isPending)return <SkeletonCard lines={3}/>
-  return <article className="panel guest-qr-panel"><div className="section-heading"><div><h2><QrCode size={19}/> Guest self-service</h2><p className="muted-text">Place this QR code at reception. Guests scan it with their phone camera.</p></div></div>
+  return <article className="panel guest-qr-panel"><div className="section-heading"><div><h2><QrCode size={19}/> Guest self-service</h2><p className="muted-text">Guests can scan this QR code or search for your lodge.</p></div></div>
     {settings.error?<p className="form-error">{getSupabaseError(settings.error)}</p>:settings.data&&<>
-      <div className="guest-qr-layout"><div className="guest-qr-image">{qr&&<img src={qr} alt={'Scan to open '+settings.data.name+' guest check-in'} width={200} height={200}/>}</div><div><h3>{settings.data.name}</h3><p className="guest-notice">{settings.data.enabled?'Guest check-in enabled':'New guest check-ins disabled'}</p>
-        {owner&&<button className="primary" disabled={busy} onClick={()=>void toggle()}>{busy?'Saving…':settings.data.enabled?'Disable new guest requests':'Enable guest check-in'}</button>}
+      <div className="guest-qr-layout"><div className="guest-qr-image">{qr&&<img src={qr} alt={'Scan to open '+settings.data.name+' guest check-in'} width={200} height={200}/>}</div><div><h3>{settings.data.name}</h3><p className="guest-notice">{settings.data.enabled?'Guest check-in and public lodge search enabled':'New guest check-ins disabled'}</p>
+        {owner&&<button className="primary" disabled={busy} onClick={()=>void toggle()}>{busy?'Saving…':settings.data.enabled?'Disable new guest requests':'Enable guest check-in & search'}</button>}
         <div className="guest-inline"><button className="secondary" onClick={()=>void navigator.clipboard.writeText(url).then(()=>setCopied(true)).catch(()=>setError('Could not copy link. Open it instead.'))}><Copy size={16}/>{copied?'Copied':'Copy link'}</button>{qr&&<a className="secondary" href={qr} download="LodgeLedger-guest-QR.png"><Download size={16}/> QR code</a>}<a className="secondary" href={url} target="_blank" rel="noreferrer"><ExternalLink size={16}/> Open</a></div>
-        <p className="guest-small">Guests can use existing IDs for checkout and receipts even when new guest check-ins are disabled.</p>
+        <p className="guest-small">Existing guest IDs remain valid when check-in is disabled.</p>
       </div></div>
-      {owner&&<form className="form-stack" onSubmit={e=>void saveInstructions(e)}><label className="guest-field">Guest payment instructions<textarea rows={3} maxLength={500} value={instructions??settings.data.payment_instructions??''} onChange={e=>setInstructions(e.target.value)} placeholder="Optional: lodge merchant payment number or reception cash instructions" /></label><p className="muted-text">Shown to guests during payment. Never enter a password, PIN or OTP.</p><div><button type="submit" className="primary" disabled={busy||instructions===null}>Save payment instructions</button></div></form>}
+      {owner&&<form className="form-stack" onSubmit={e=>void saveInstructions(e)}><label className="guest-field">Guest payment instructions<textarea rows={3} maxLength={500} value={instructions??settings.data.payment_instructions??''} onChange={e=>setInstructions(e.target.value)} placeholder="Optional: lodge merchant payment number or reception cash instructions" /></label><p className="muted-text">Never enter a password, PIN or OTP.</p><div><button type="submit" className="primary" disabled={busy||instructions===null}>Save payment instructions</button></div></form>}
     </>}{error&&<p className="form-error">{error}</p>}</article>
 }
 export function GuestInboxAlert({lodgeId}:{lodgeId:string}){
@@ -75,7 +75,7 @@ export function GuestInbox({lodgeId}:{lodgeId:string}){
   if(queue.isPending)return <SkeletonCard lines={5}/>
   return <>
     <GuestQRPanel lodgeId={lodgeId}/>
-    <div className="section-heading"><div><h2>Guest requests</h2><p className="muted-text">Updates every 10 seconds while reception is open.</p></div><button className="secondary" onClick={()=>void queue.refetch()}>Refresh</button></div>
+    <div className="section-heading"><div><h2>Guest requests</h2></div><button className="secondary" onClick={()=>void queue.refetch()}>Refresh</button></div>
     {queue.error&&<p className="form-error">{getSupabaseError(queue.error)}</p>}{error&&<p className="form-error" role="alert">{error}</p>}{message&&<p className="form-success" role="status">{message}</p>}
     {queue.data&&<div className="guest-queue">
       <section className="panel"><h2>Check-ins ({queue.data.checkins.length})</h2>{queue.data.checkins.length===0&&<p className="muted-text">No pending check-ins.</p>}

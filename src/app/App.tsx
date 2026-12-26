@@ -10,6 +10,7 @@ import { ShellSkeleton } from '../components/Skeleton'
 import { AuthLayout } from '../components/AuthLayout'
 import { PasswordField, SubmitButton, TextField } from '../components/FormField'
 
+const GuestHome = lazy(() => import('./guest/GuestHome').then((module) => ({ default: module.GuestHome })))
 const GuestSelfService = lazy(() => import('./guest/GuestSelfService').then((module) => ({ default: module.GuestSelfService })))
 const GuestInbox = lazy(() => import('./guest/GuestOperations').then((module) => ({ default: module.GuestInbox })))
 const GuestInboxAlert = lazy(() => import('./guest/GuestOperations').then((module) => ({ default: module.GuestInboxAlert })))
@@ -125,7 +126,7 @@ function LoginPage() {
     <AuthLayout
       title="Sign in"
       description="Owner and reception access"
-      footer={<>New lodge owner? <Link to="/register">Create your account</Link>. Receptionists receive their login from the lodge owner.</>}
+      footer={<><Link to="/">Back to guest home</Link><p>New lodge owner? <Link to="/register">Create your account</Link>. Receptionists receive their login from the lodge owner.</p></>}
     >
       {!isSupabaseConfigured && <p className="form-error" role="alert">Authentication is not configured. Check the connection settings.</p>}
       <form className="auth-form" onSubmit={signIn} noValidate>
@@ -198,7 +199,7 @@ function ProtectedLayout({ allowed }: { allowed: Role[] }) {
     }
     queryClient.clear()
     logout()
-    navigate('/login')
+    navigate('/')
   }
 
   if (role === 'LODGE_OWNER' && location.pathname === '/owner/onboarding') return <OwnerOnboardingPage />
@@ -345,6 +346,9 @@ export default function App() {
     <AuthSync />
     <Suspense fallback={<ShellSkeleton />}>
       <Routes>
+        <Route path="/" element={<GuestHome key="home" />} />
+        <Route path="/guest/check-in" element={<GuestHome key="checkin" action="checkin" />} />
+        <Route path="/guest/find-stay" element={<GuestHome key="lookup" action="lookup" />} />
         <Route path="/guest/:lodgeId" element={<GuestSelfService />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<OwnerSignupPage />} />

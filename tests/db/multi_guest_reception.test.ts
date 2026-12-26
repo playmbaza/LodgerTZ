@@ -136,6 +136,8 @@ describe('Multi-guest and reception-completion workflows', () => {
     if (fresh) {
       for (const file of (await readdir(join(process.cwd(),'supabase','fresh-install'))).filter(x=>x.endsWith('.sql')).sort())
         await database.exec(await readFile(join(process.cwd(),'supabase','fresh-install',file),'utf8'))
+      for (const file of migrationFiles.filter(x=>x > '20261226130100_geography.sql'))
+        await database.exec(await readFile(join(process.cwd(),'supabase','migrations',file),'utf8'))
     }
     await database.exec(`
       insert into public.lodges(id,name,owner_name,region,district,council,ward,tin,license_no) values
@@ -241,12 +243,18 @@ describe('Multi-guest and reception-completion workflows', () => {
     await database.exec('set role anon')
     let request:string
     try {
+      const directory=(await database.query<{id:string;name:string;district:string;region:string}>('select * from public.guest_find_lodges($1)',[' Lodge '])).rows
+      expect(directory).toEqual([{id:ids.lodgeOne,name:'Test Lodge',district:'Test District',region:'Test Region'}])
+      expect((await database.query('select * from public.guest_find_lodges($1)',['L'])).rows).toHaveLength(0)
+      expect((await database.query('select * from public.guest_find_lodges($1)',['%%'])).rows).toHaveLength(0)
+      await expect(database.query('select public.guest_find_stay_lodge($1)',[crypto.randomUUID()])).rejects.toThrow(/not found or expired/i)
       const cat=(await database.query<{catalog:{enabled:boolean;rooms:{id:string}[]}}>('select public.guest_lodge_catalog($1,1) as catalog',[ids.lodgeOne])).rows[0].catalog
       expect(cat.enabled).toBe(true);expect(cat.rooms.some(r=>r.id===room)).toBe(true)
       const payload=JSON.stringify(intl({full_name:'Self Service Guest',phone:'+14155550123',id_type:'Passport',id_number:'SS-001'}))
       request=(await database.query<{id:string}>('select public.guest_submit_checkin($1,$2,$3,1,30000,$4::jsonb) as id',[ids.lodgeOne,code,room,payload])).rows[0].id
       const retry=(await database.query<{id:string}>('select public.guest_submit_checkin($1,$2,$3,1,30000,$4::jsonb) as id',[ids.lodgeOne,code,room,payload])).rows[0].id
       expect(retry).toBe(request)
+      expect((await database.query<{id:string}>('select public.guest_find_stay_lodge($1) as id',[code])).rows[0].id).toBe(ids.lodgeOne)
       expect((await database.query<{status:{status:string}}>('select public.guest_stay_status($1,$2) as status',[ids.lodgeOne,code])).rows[0].status.status).toBe('PENDING')
       await expect(database.query('select public.guest_stay_status($1,$2)',[ids.lodgeTwo,code])).rejects.toThrow(/not found/i)
       await expect(database.query('select public.reception_review_guest_checkin($1,true)',[request])).rejects.toThrow(/permission denied/i)
@@ -286,6 +294,7 @@ describe('Multi-guest and reception-completion workflows', () => {
     }finally{await database.exec('reset role')}
     await actAs(database,'');await database.exec('set role anon')
     try{
+      expect((await database.query<{id:string}>('select public.guest_find_stay_lodge($1) as id',[code])).rows[0].id).toBe(ids.lodgeOne)
       const final=(await database.query<{s:{status:string;paid:number;balance:number;receipts:{amount:number}[]}}>('select public.guest_stay_status($1,$2) as s',[ids.lodgeOne,code])).rows[0].s
       expect(final.status).toBe('CHECKED_OUT');expect(final.paid).toBe(30000);expect(final.balance).toBe(0);expect(final.receipts).toHaveLength(1);expect(final.receipts[0].amount).toBe(30000)
       await expect(database.query('select * from private.guest_self_requests')).rejects.toThrow(/permission denied/i)

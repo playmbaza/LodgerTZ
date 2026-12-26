@@ -28,6 +28,8 @@ This is a source-code delivery, not a deployment. The final forward migration di
 
 Older migrated database objects are retained for upgrade compatibility, not exposed as active portals. Historical compliance/tax functions are disabled. Existing approved owner and receptionist memberships remain the authority for lodge access.
 
+The public homepage starts with guest check-in, guest-ID lookup for checkout/payment/receipts, and a separate staff login. Lodge search lists only active lodges with guest self-service enabled. Existing lodge QR links work unchanged.
+
 ## Guest self-service (QR)
 Owner opens **Guest QR**, enables guest check-in, and can download/print the lodge QR or copy the public link. Optional public payment instructions can be configured there. Guests scan it with their camera, enter their details, choose an available room and nights, then receive a random private Guest ID. No account or dashboard is required. Reception sees a live-updating **Guest requests** inbox and verifies the identity and room before approval. The guest can reopen the same link, enter the Guest ID and submit payment details or request checkout. Only reception can verify actual funds, record payments, issue an internal receipt, and approve checkout after the balance is settled. Guest receipts download as PDF.
 

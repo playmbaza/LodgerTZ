@@ -170,6 +170,8 @@ export interface Database {
       guest_access_settings: { Args: { p_lodge: string }; Returns: Json }
       set_guest_payment_instructions: { Args: { p_lodge: string; p_instructions: string }; Returns: undefined }
       set_guest_access: { Args: { p_lodge: string; p_enabled: boolean }; Returns: undefined }
+      guest_find_lodges: { Args: { p_search: string }; Returns: { id: string; name: string; region: string; district: string }[] }
+      guest_find_stay_lodge: { Args: { p_code: string }; Returns: string }
       guest_lodge_catalog: { Args: { p_lodge: string; p_nights: number }; Returns: Json }
       guest_location_options: { Args: { p_parent: string | null; p_level: string }; Returns: { id: string; name: string }[] }
       guest_submit_checkin: { Args: { p_lodge: string; p_code: string; p_room: string; p_nights: number; p_rate: number; p_details: Json }; Returns: string }

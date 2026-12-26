@@ -78,7 +78,6 @@ export function SetPasswordPage() {
   return (
     <AuthLayout
       title="Set your password"
-      description="Choose a password for your LodgeLedger account."
     >
       {ready === null && <p className="auth-description" role="status">Checking your invitation…</p>}
       {ready === false && <p className="form-error" role="alert">Open this page from a valid LodgeLedger invitation link.</p>}
@@ -143,7 +142,7 @@ export function OwnerSignupPage() {
     } catch (e) { setError(getSupabaseError(e)) }
     finally { setBusy(false) }
   }
-  return <AuthLayout title="Create owner account" description="Set up your lodge and invite your reception team." footer={<Link to="/login">Already registered? Sign in</Link>}>
+  return <AuthLayout title="Create owner account" footer={<Link to="/login">Already registered? Sign in</Link>}>
     <form className="auth-form" onSubmit={register}>
       <TextField label="Email address" name="email" type="email" required autoComplete="email" />
       <PasswordField label="Password" name="password" minLength={12} required autoComplete="new-password" hint="At least 12 characters." />
@@ -198,7 +197,7 @@ export function OwnerOnboardingPage() {
     finally { setBusy(false) }
   }
   const signOut = async () => { if (supabase) await supabase.auth.signOut(); queryClient.clear(); logout(); navigate('/login') }
-  return <AuthLayout title="Set up your lodge" description="Your lodge is ready to use as soon as you save these details. No approval process." footer={<button className="link-button" onClick={() => void signOut()}>Sign out</button>}>
+  return <AuthLayout title="Set up your lodge" footer={<button className="link-button" onClick={() => void signOut()}>Sign out</button>}>
     {locations.error && <p className="form-error" role="alert">{getSupabaseError(locations.error)}</p>}
     <form className="auth-form" onSubmit={submit}>
       <TextField label="Lodge name" name="lodgeName" required minLength={2} maxLength={200} />
@@ -323,9 +322,6 @@ export function OwnerStaffPage() {
   }
 
   return <>
-    <div className="section-heading">
-      <div><h2 className="panel-title">Receptionists</h2><p className="muted-text">Create and manage receptionist access for each lodge you own.</p></div>
-    </div>
     {lodges.length > 1 && <label className="lodge-picker">Lodge
       <select value={selectedLodgeId ?? ''} onChange={(event) => setChosenLodge(event.target.value)}>
         {lodges.map((lodge) => <option key={lodge.id} value={lodge.id}>{lodge.name}{lodge.ward ? ` · ${lodge.ward}` : ''}</option>)}
@@ -336,9 +332,9 @@ export function OwnerStaffPage() {
     {message && <p className="form-success" role="status">{message}</p>}
 
     {createdLogin && <div className="panel" role="status">
-      <p>Receptionist access is ready. Enter this sign-in ID in the email or phone field on the sign-in page.</p>
+      <p>Receptionist login ID:</p>
       <p><strong>{createdLogin}</strong></p>
-      <p>Share the ID and the password you set privately with the receptionist.</p>
+      <p>Share the login ID and password privately.</p>
     </div>}
 
     <section className="panel">
@@ -364,7 +360,7 @@ export function OwnerStaffPage() {
       {staffQuery.isPending
         ? <SkeletonTable columns={4} />
         : (staffQuery.data ?? []).length === 0
-          ? <EmptyState title="No receptionists yet" description="Create a receptionist login above to give someone access." />
+          ? <EmptyState title="No receptionists yet" />
           : <div className="table-wrap"><table>
             <thead><tr><th>Person</th><th>Job title</th><th>Status</th><th>Action</th></tr></thead>
             <tbody>

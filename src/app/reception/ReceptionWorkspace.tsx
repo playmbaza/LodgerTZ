@@ -114,7 +114,7 @@ export function ReceptionDashboard({ lodgeId }: { lodgeId: string }) {
             </button>
           ))}
         </div>
-        <p className="field-hint">Booked revenue reflects agreed room charges (room rate × nights plus any additional-guest charge). Collected payments are tracked separately and never inferred from room status.</p>
+        <p className="field-hint">Booked revenue excludes payment status; collected payments are tracked separately.</p>
       </article>
     </>
   )
@@ -222,7 +222,7 @@ export function ReceptionRoomsPage({ lodgeId }: { lodgeId: string }) {
   const loadError = roomsQuery.error ?? staysQuery.error
   return (
     <>
-      <div className="section-heading"><div><p className="eyebrow">Authorized lodge</p><h2>Room board</h2></div></div>
+      <div className="section-heading"><div><h2>Room board</h2></div></div>
       {error && <p className="form-error" role="alert">{error}</p>}
       {loadError && <p className="form-error" role="alert">{getSupabaseError(loadError)}</p>}
       {roomsQuery.isPending || staysQuery.isPending ? <SkeletonCard lines={4} /> : (
@@ -554,7 +554,7 @@ export function StayGuestsDrawer({ room, stayId, onClose, onComplete }: {
       {error && <p className="form-error" role="alert">{error}</p>}
       {guestsQuery.error && <p className="form-error" role="alert">{getSupabaseError(guestsQuery.error)}</p>}
       {guestsQuery.isPending ? <SkeletonCard lines={3} /> : (guestsQuery.data ?? []).length === 0 ? (
-        <EmptyState title="No guests" description="No guest assignments were found for this stay." />
+        <EmptyState title="No guests" />
       ) : (
         <ul className="stay-guest-list">
           {(guestsQuery.data ?? []).map((g) => (
@@ -625,7 +625,7 @@ export function GuestRegisterPage({ lodgeId }: { lodgeId: string }) {
   })
   return (
     <>
-      <div className="section-heading"><div><p className="eyebrow">Authorized lodge</p><h2>Guest register</h2></div></div>
+      <div className="section-heading"><div><h2>Guest register</h2></div></div>
       <article className="panel">
         <div className="form-grid">
           <TextField label="Search name, mobile or ID" value={query} onChange={(e) => { setQuery(e.target.value); setPage(0) }} placeholder="e.g. Amina or +255…" />
@@ -700,7 +700,7 @@ export function PaymentCollectionPage({ lodgeId }: { lodgeId: string }) {
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['reception-payment-collection', lodgeId] })
   return (
     <>
-      <div className="section-heading"><div><p className="eyebrow">Authorized lodge</p><h2>Payment collection</h2></div></div>
+      <div className="section-heading"><div><h2>Payment collection</h2></div></div>
       {collectionQuery.error && <p className="form-error" role="alert">{getSupabaseError(collectionQuery.error)}</p>}
       {summary && (
         <div className="kpi-grid">
@@ -715,7 +715,7 @@ export function PaymentCollectionPage({ lodgeId }: { lodgeId: string }) {
       <article className="panel">
         <h3>Stays with outstanding balances</h3>
         {collectionQuery.isPending ? <SkeletonTable columns={7} /> : (collectionQuery.data?.rows ?? []).length === 0 ? (
-          <EmptyState title="Nothing to collect" description="There are no active stays with an outstanding balance." />
+          <EmptyState title="Nothing to collect" />
         ) : (
           <div className="table-wrap"><table>
             <thead><tr><th>Room</th><th>Primary guest</th><th>Stay</th><th>Booked</th><th>Paid</th><th>Outstanding</th><th>Status</th><th></th></tr></thead>
@@ -811,7 +811,7 @@ function CollectPaymentDrawer({ row, onClose, onDone }: {
           <SelectField label="Payment method" options={[...PAYMENT_METHODS]} value={method} onChange={(e) => setMethod(e.target.value)} />
           <TextField label="External transaction reference (optional)" value={externalRef} onChange={(e) => setExternalRef(e.target.value)} placeholder="M-Pesa confirmation code" />
           {error && <p className="form-error" role="alert">{error}</p>}
-          <p className="field-hint">A manual mobile-money entry is not provider verification; the transaction verification status is recorded as manual until a webhook confirms it.</p>
+          <p className="field-hint">Verify actual mobile-money funds before recording a payment.</p>
         </form>
       )}
     </Drawer>
@@ -836,7 +836,7 @@ function PaymentHistoryDrawer({ row, lodgeId, onClose }: {
       footer={<button type="button" className="secondary" onClick={onClose}>Close</button>}>
       {historyQuery.error && <p className="form-error" role="alert">{getSupabaseError(historyQuery.error)}</p>}
       {historyQuery.isPending ? <SkeletonTable columns={4} /> : (historyQuery.data ?? []).length === 0 ? (
-        <EmptyState title="No payments" description="No payments have been recorded for this stay." />
+        <EmptyState title="No payments" />
       ) : (
         <div className="table-wrap"><table>
           <thead><tr><th>Amount</th><th>Method</th><th>Received</th><th>Receipt</th></tr></thead>
@@ -876,10 +876,10 @@ export function ReceiptsPage({ lodgeId }: { lodgeId: string }) {
   })
   return (
     <>
-      <div className="section-heading"><div><p className="eyebrow">Authorized lodge</p><h2>Internal receipts</h2></div></div>
+      <div className="section-heading"><div><h2>Internal receipts</h2></div></div>
       {listQuery.error && <p className="form-error" role="alert">{getSupabaseError(listQuery.error)}</p>}
       {listQuery.isPending ? <SkeletonTable columns={6} /> : (listQuery.data ?? []).length === 0 ? (
-        <EmptyState title="No receipts yet" description="Receipts are issued automatically when a payment is collected." />
+        <EmptyState title="No receipts yet" />
       ) : (
         <article className="panel"><div className="table-wrap"><table>
           <thead><tr><th>Receipt</th><th>Guest</th><th>Amount</th><th>Method</th><th>Issued</th><th></th></tr></thead>

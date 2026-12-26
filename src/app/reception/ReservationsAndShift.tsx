@@ -103,7 +103,7 @@ export function ReservationsPage({ lodgeId }: { lodgeId: string }) {
 
   return <>
     <div className="section-heading">
-      <div><p className="eyebrow">Authorized lodge</p><h2>Reservations</h2></div>
+      <div><h2>Reservations</h2></div>
       <button type="button" className="primary" onClick={() => setCreating(true)}><CalendarPlus size={16} aria-hidden="true" /> New reservation</button>
     </div>
     {loadError && <p className="form-error" role="alert">{getSupabaseError(loadError)}</p>}
@@ -115,7 +115,7 @@ export function ReservationsPage({ lodgeId }: { lodgeId: string }) {
     <article className="panel">
       <div className="panel-head"><h3>Booked stays</h3><span className="access-note">Earliest arrival first</span></div>
       {reservations.isPending ? <SkeletonTable columns={7} /> : list.length === 0 ? (
-        <EmptyState title="No reservations yet" description="Create a reservation for a room to hold it for a future guest." />
+        <EmptyState title="No reservations yet" />
       ) : (
         <div className="table-wrap"><table>
           <thead><tr><th>Guest</th><th>Room</th><th>Arrives</th><th>Leaves</th><th>Rate</th><th>Status</th><th><span className="sr-only">Action</span></th></tr></thead>
@@ -205,7 +205,7 @@ function NewReservationDrawer({ lodgeId, rooms, onClose }: { lodgeId: string; ro
       <button type="button" className="secondary" onClick={onClose}>Cancel</button>
       <SubmitButton busy={busy} form="reservation-form" className="primary" idle={attempt ? 'Retry reservation' : 'Save reservation'} pending="Saving…" />
     </>)}>
-      {done ? <p className="drawer-note">The room is held for these dates. It will appear in the reservations list.</p> : <>
+      {done ? <p className="drawer-note">Reservation confirmed.</p> : <>
         <form id="reservation-form" className="form-grid" onSubmit={(event) => void submit(event)}>
           <div className="field">
             <label htmlFor="reservation-room">Room</label>
@@ -304,7 +304,7 @@ export function ShiftPage({ lodgeId }: { lodgeId: string }) {
 
   const loadError = user.error ?? shifts.error
   return <>
-    <div className="section-heading"><div><p className="eyebrow">Your cash drawer</p><h2>Shift</h2></div></div>
+    <div className="section-heading"><div><h2>Shift</h2></div></div>
     {loadError && <p className="form-error" role="alert">{getSupabaseError(loadError)}</p>}
     {shifts.isPending && user.data ? <SkeletonKpiRow count={2} /> : <div className="kpi-grid">
       <Kpi label="Shift status" value={open ? 'Open' : 'Closed'} tone={open ? 'positive' : 'neutral'} />
@@ -341,7 +341,7 @@ export function ShiftPage({ lodgeId }: { lodgeId: string }) {
     <article className="panel">
       <div className="panel-head"><h3>Recent shifts</h3><span className="access-note">Your last 20 shifts</span></div>
       {shifts.isPending && user.data ? <SkeletonTable columns={5} /> : list.length === 0 ? (
-        <EmptyState title="No shifts yet" description="Your shifts will appear here once you open one." />
+        <EmptyState title="No shifts yet" />
       ) : (
         <div className="table-wrap"><table>
           <thead><tr><th>Opened</th><th>Closed</th><th>Opening cash</th><th>Expected</th><th>Difference</th></tr></thead>

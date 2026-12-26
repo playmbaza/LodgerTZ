@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, BedDouble, CheckCircle2, ClipboardCheck, Copy, Download, LogIn, LogOut, ReceiptText, RefreshCw, ShieldCheck, Wallet } from 'lucide-react'
 import { getSupabaseError, supabase } from '../../lib/supabase'
 import { countryCodeOptions } from '../../lib/countries'
 import { formatTZS } from '../../lib/money'
+import { isGuestCode } from '../../lib/guestCode'
 import { TextField, SubmitButton } from '../../components/FormField'
 import { SkeletonCard } from '../../components/Skeleton'
 
@@ -15,7 +16,6 @@ type Receipt = { code: string; date: string; amount: number; method: string; gue
 type StayStatus = { status: 'PENDING'|'APPROVED'|'DECLINED'|'EXPIRED'|'CHECKED_OUT'; room?: string; nights: number; booked: number; paid: number; balance: number; checkout_requested: boolean; payment_pending: boolean; receipts: Receipt[]; payment_instructions?: string|null }
 const methods = ['Cash','M-Pesa','Mixx by Yas','Airtel Money','HaloPesa','Bank transfer','Card']
 const money = (v: number) => formatTZS(Number(v)*100)
-const isCode = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v)
 function normalizePhone(value: string) {
   const p = value.replace(/[\s()-]/g,'')
   if (/^0[67]\d{8}$/.test(p)) return '+255'+p.slice(1)
@@ -52,14 +52,16 @@ async function receiptPDF(lodge: string,r: Receipt) {
   doc.save('LodgeLedger-receipt-'+r.code.replace(/[^a-zA-Z0-9-]/g,'').slice(0,60)+'.pdf')
 }
 
-export function GuestSelfService() {
-  const {lodgeId=''}=useParams()
-  const [mode,setMode]=useState<'start'|'details'|'rooms'|'lookup'|'stay'>('start')
+export function GuestSelfService({ lodgeIdOverride, initialCode, onReturnHome }: { lodgeIdOverride?: string; initialCode?: string; onReturnHome?: () => void } = {}) {
+  const {lodgeId: routeLodgeId=''}=useParams()
+  const lodgeId=lodgeIdOverride ?? routeLodgeId
+  const [params]=useSearchParams()
+  const [mode,setMode]=useState<'start'|'details'|'rooms'|'lookup'|'stay'>(initialCode ? 'stay' : params.get('checkin') === '1' ? 'details' : 'start')
   const [details,setDetails]=useState<Details|null>(null)
   const [nights,setNights]=useState(1)
   const [selected,setSelected]=useState<string>('')
   const codeRef=useRef(crypto.randomUUID())
-  const [code,setCode]=useState('')
+  const [code,setCode]=useState(initialCode ?? '')
   const [input,setInput]=useState('')
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
@@ -85,14 +87,14 @@ export function GuestSelfService() {
   }
   const lodgeName=catalog.data?.name
   return <main className="guest-flow">
-    <header className="guest-brand"><div className="brand"><span className="brand-mark">LL</span><div><b>LodgeLedger</b><em>TZ</em></div></div><ShieldCheck size={20} aria-label="Lodge guest service" /></header>
+    <header className="guest-brand"><Link to="/" className="brand guest-brand-link"><span className="brand-mark">LL</span><div><b>LodgeLedger</b><em>TZ</em></div></Link><ShieldCheck size={20} aria-label="Lodge guest service" /></header>
     <section className="guest-card-shell">
-      {catalog.isPending&&supabase&&mode==='start'?<SkeletonCard lines={4}/>:<>
+      {catalog.isPending&&supabase&&(mode==='start'||mode==='details')?<SkeletonCard lines={4}/>:<>
       <div className="guest-intro">
-        {mode!=='start'&&<button type="button" className="guest-back" onClick={()=>mode==='rooms'?choose('details'):startOver()}><ArrowLeft size={17}/> Back</button>}
+        {mode!=='start'&&<button type="button" className="guest-back" onClick={()=>mode==='rooms'?choose('details'):onReturnHome?onReturnHome():startOver()}><ArrowLeft size={17}/> Back</button>}
         <span className="guest-lodge-name">{lodgeName??'Guest services'}</span>
         <h1>{mode==='start'?'Welcome':mode==='details'?'Your details':mode==='rooms'?'Choose your room':mode==='lookup'?'Enter your guest ID':'Your guest request'}</h1>
-        <p>{mode==='start'?'Check in or manage your stay without a staff account.':mode==='details'?'Step 1 of 2 · Enter your own guest information.':mode==='rooms'?'Step 2 of 2 · Request an available room.':mode==='lookup'?'Use the private ID issued when you submitted your check-in.':'Reception will confirm your requests.'}</p>
+        {(mode==='details'||mode==='rooms')&&<p>{mode==='details'?'Step 1 of 2':'Step 2 of 2'}</p>}
       </div>
       {!supabase&&<p className="form-error" role="alert">Guest services are not configured. Please visit reception.</p>}
       {catalog.error&&<p className="form-error" role="alert">{getSupabaseError(catalog.error)}</p>}
@@ -100,26 +102,27 @@ export function GuestSelfService() {
         <button className="guest-action primary-action" disabled={!catalog.data?.enabled} onClick={()=>choose('details')}><LogIn size={23}/><span><strong>Check in</strong><small>{catalog.data?.enabled?'Enter your details and select a room':'Check-in requests are currently disabled'}</small></span><ArrowRight size={19}/></button>
         <button className="guest-action" disabled={!supabase} onClick={()=>choose('lookup')}><LogOut size={23}/><span><strong>Checkout, payment & receipts</strong><small>Use your guest ID</small></span><ArrowRight size={19}/></button>
       </div>}
-      {(mode==='details'||mode==='rooms')&&<div hidden={mode==='rooms'}><GuestDetailsForm initial={details} onNext={(d)=>{setDetails(d);choose('rooms')}}/></div>}
+      {mode==='details'&&!catalog.data?.enabled&&<div className="guest-notice">Check-in is currently unavailable. Please contact reception or <Link to="/guest/check-in">choose another lodge</Link>.</div>}
+      {(mode==='rooms'||(mode==='details'&&catalog.data?.enabled))&&<div hidden={mode==='rooms'}><GuestDetailsForm initial={details} onNext={(d)=>{setDetails(d);choose('rooms')}}/></div>}
       {mode==='rooms'&&<>
         <label className="guest-field">Nights<input type="number" min={1} max={365} step={1} value={nights} onChange={e=>{const n=Number(e.target.value);if(Number.isInteger(n)&&n>=1&&n<=365){setNights(n);setSelected('')}}}/></label>
         {catalog.isPending?<SkeletonCard lines={3}/>:catalog.data?.rooms.length===0?<div className="guest-notice">No suitable rooms available. Please contact reception or change your stay duration.</div>:<div className="guest-room-list">
           {catalog.data?.rooms.map(room=><button type="button" key={room.id} className={'guest-room '+(selected===room.id?'selected':'')} onClick={()=>setSelected(room.id)} aria-pressed={selected===room.id}><BedDouble size={22}/><span><strong>Room {room.number}</strong><small>{room.type}</small></span><span className="room-price">{money(room.rate)}<small>per night</small></span></button>)}
         </div>}
         {selected&&catalog.data?.rooms.some(r=>r.id===selected)&&<div className="guest-total"><span>Estimated total · {nights} night{nights===1?'':'s'}</span><strong>{money(catalog.data.rooms.find(r=>r.id===selected)!.rate*nights)}</strong></div>}
-        <p className="guest-small">A room is assigned only after reception checks availability and approves your request.</p>
+        <p className="guest-small">Room assignment requires reception approval.</p>
         <button type="button" className="primary wide" disabled={!selected||busy||!catalog.data?.rooms.some(r=>r.id===selected)} onClick={()=>void requestCheckin()}>{busy?'Submitting…':'Complete check-in request'}</button>
       </>}
-      {mode==='lookup'&&<form className="guest-form" onSubmit={e=>{e.preventDefault();const value=input.trim().replace(/^GUEST[- ]/i,'');if(!isCode(value)){setError('Enter the full guest ID.');return}setCode(value.toLowerCase());choose('stay')}}>
+      {mode==='lookup'&&<form className="guest-form" onSubmit={e=>{e.preventDefault();const value=input.trim().replace(/^GUEST[- ]/i,'');if(!isGuestCode(value)){setError('Enter the full guest ID.');return}setCode(value.toLowerCase());choose('stay')}}>
         <TextField name="guestId" label="Guest ID" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required value={input} onChange={e=>setInput(e.target.value)} autoComplete="off" spellCheck={false}/>
         <SubmitButton busy={false} idle="Find my stay" pending="Loading…"/>
       </form>}
-      {mode==='stay'&&<>{stay.isPending?<SkeletonCard lines={4}/>:stay.error?<><p className="form-error">{getSupabaseError(stay.error)}</p><button className="secondary wide" onClick={()=>choose('lookup')}>Enter another guest ID</button></>:stay.data&&<>
+      {mode==='stay'&&<>{stay.isPending?<SkeletonCard lines={4}/>:stay.error?<><p className="form-error">{getSupabaseError(stay.error)}</p><button className="secondary wide" onClick={()=>onReturnHome?onReturnHome():choose('lookup')}>Enter another guest ID</button></>:stay.data&&<>
         <section className={'guest-status '+stay.data.status.toLowerCase()} role="status"><ClipboardCheck size={23}/><div><strong>{stay.data.status==='PENDING'?'Waiting for reception':stay.data.status==='APPROVED'?(stay.data.checkout_requested?'Checkout requested':'Check-in approved'):stay.data.status==='CHECKED_OUT'?'Checked out':stay.data.status==='EXPIRED'?'Request expired':'Request declined'}</strong><p>{stay.data.status==='PENDING'?'Show your ID to reception if needed.':stay.data.status==='DECLINED'||stay.data.status==='EXPIRED'?'Please speak to reception or start a new check-in.':stay.data.checkout_requested&&stay.data.status==='APPROVED'?'Reception will verify payment and confirm checkout.':stay.data.status==='CHECKED_OUT'?'Thank you for staying with us.':'Your room is confirmed.'}</p></div></section>
         <div className="guest-id-box"><span>Your private guest ID</span><code>{code}</code><div className="guest-inline"><button className="secondary" onClick={()=>void navigator.clipboard.writeText(code).then(()=>setCopied(true)).catch(()=>setError('Copy the guest ID manually.'))}><Copy size={16}/>{copied?'Copied':'Copy ID'}</button><button className="secondary" onClick={()=>saveText('LodgeLedger-Guest-ID.txt',lodge+'\nGuest ID: '+code+'\nReturn to '+window.location.origin+'/guest/'+lodgeId+'\nKeep this ID private.')}><Download size={16}/>Save ID</button></div></div>
         <GuestStayActions key={code} lodgeId={lodgeId} code={code} lodge={lodge} data={stay.data} refresh={async()=>{await stay.refetch()}}/>
         <button className="secondary wide" onClick={()=>void stay.refetch()} disabled={stay.isFetching}><RefreshCw size={16}/> {stay.isFetching?'Refreshing…':'Refresh status'}</button>
-        <p className="guest-small">Keep this ID private. You will need it to access your stay and receipts.</p>
+        <p className="guest-small">Keep this ID private.</p>
       </>}</>}
       {error&&<p className="form-error" role="alert">{error}</p>}
       </>}
@@ -193,7 +196,7 @@ function GuestStayActions({data,lodgeId,code,lodge,refresh}:{data:StayStatus;lod
     </div>}
     {data.status==='APPROVED'&&action!=='none'&&<form className="guest-payment-form" onSubmit={e=>void complete(e)}>
       <h2>{action==='checkout'?'Confirm checkout':'Confirm payment'}</h2>
-      {data.balance>0&&!data.payment_pending?<><p>Pay using your lodge's actual payment instructions, then enter the details here. This form does not transfer money.</p>{data.payment_instructions&&<div className="guest-notice" style={{whiteSpace:'pre-wrap'}}>{data.payment_instructions}</div>}
+      {data.balance>0&&!data.payment_pending?<><p>Pay the lodge first. This form does not transfer money.</p>{data.payment_instructions&&<div className="guest-notice" style={{whiteSpace:'pre-wrap'}}>{data.payment_instructions}</div>}
         <TextField label="Amount paid (TZS)" type="number" min={1} max={data.balance} step={1} required value={amount} onChange={e=>setAmount(e.target.value)}/>
         <label className="guest-field">Payment method<select value={method} onChange={e=>setMethod(e.target.value)}>{methods.map(m=><option key={m}>{m}</option>)}</select></label>
         {method!=='Cash'&&<TextField label="Transaction reference" required minLength={3} maxLength={120} value={ref} onChange={e=>setRef(e.target.value)}/>}
