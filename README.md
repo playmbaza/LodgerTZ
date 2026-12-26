@@ -3,7 +3,7 @@
 A lodge operations application for Tanzania. Two account types, one sign-in screen, and no government, TRA or system administrator portal.
 
 ## Owner
-- Register with a confirmed email, then create the first lodge.
+- Register with an email and password, sign in immediately without email confirmation, then create the first lodge.
 - Dashboard: rooms, occupancy, booked revenue, payments and guest nights.
 - Add rooms, set nightly rates, guest capacity and extra guest charge.
 - View the guest stay ledger (guest identity documents remain reception-only).
@@ -24,7 +24,7 @@ A lodge operations application for Tanzania. Two account types, one sign-in scre
 4. Verify with `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:db` and `npm run build`.
 
 ## Upgrade notes
-This is a source-code delivery, not a deployment. The final forward migration disables legacy system administrator, government and TRA accounts, removes their API access, and preserves historical database records. It does not erase existing lodges, guests, stays, or payments. Keep a database backup before applying it. The former approval process is replaced with email-confirmed owner self-registration; newly entered lodge details are not official business verification.
+This is a source-code delivery, not a deployment. The final forward migration disables legacy system administrator, government and TRA accounts, removes their API access, and preserves historical database records. It does not erase existing lodges, guests, stays, or payments. Keep a database backup before applying it. The former approval process is replaced with immediate owner self-registration without email confirmation; neither the entered email address nor lodge details are verified as proof of ownership or business authenticity.
 
 Older migrated database objects are retained for upgrade compatibility, not exposed as active portals. Historical compliance/tax functions are disabled. Existing approved owner and receptionist memberships remain the authority for lodge access.
 

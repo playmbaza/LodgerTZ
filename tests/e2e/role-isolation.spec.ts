@@ -61,3 +61,50 @@ test('public lodge QR route opens the guest flow without a staff dashboard', asy
   await expect(page.getByRole('button',{name:/Checkout, payment & receipts/})).toBeVisible()
   await expect(page.getByText('Authenticated workspace')).toHaveCount(0)
 })
+
+test('new owner registers and signs in immediately without an email confirmation', async ({ page }) => {
+  const user = {
+    id: '10000000-0000-4000-8000-000000000001',
+    email: 'owner@example.com',
+    aud: 'authenticated',
+    role: 'authenticated',
+    app_metadata: { provider: 'email' },
+    user_metadata: { lodgeledger_owner_signup: true },
+    created_at: '2026-12-26T00:00:00Z',
+  }
+  const jwt = [
+    Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url'),
+    Buffer.from(JSON.stringify({ sub: user.id, role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url'),
+    'test-signature',
+  ].join('.')
+  const calls: string[] = []
+  await page.route('https://guest-test.supabase.co/**', async route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/functions/v1/register-owner') {
+      calls.push('register')
+      expect(route.request().postDataJSON()).toEqual({ email: user.email, password: 'SecureExample123!' })
+      return route.fulfill({ status: 201, json: { ok: true } })
+    }
+    if (path === '/auth/v1/token') {
+      calls.push('sign-in')
+      return route.fulfill({ json: { access_token: jwt, token_type: 'bearer', expires_in: 3600, refresh_token: 'test-refresh-token', user } })
+    }
+    if (path === '/auth/v1/signup') {
+      calls.push('email-signup')
+      return route.fulfill({ status: 400, json: { message: 'Email confirmation required' } })
+    }
+    if (path === '/auth/v1/user') return route.fulfill({ json: user })
+    if (path === '/rest/v1/profiles') return route.fulfill({ json: { role: 'LODGE_OWNER', lodge_id: null, account_status: 'PENDING_APPROVAL' } })
+    if (path === '/rest/v1/geographic_jurisdictions') return route.fulfill({ json: [] })
+    return route.fulfill({ json: [] })
+  })
+  await page.goto('/register')
+  await page.getByLabel('Email address').fill(user.email)
+  await page.locator('input[name="password"]').fill('SecureExample123!')
+  await page.locator('input[name="confirm"]').fill('SecureExample123!')
+  await page.getByRole('button', { name: 'Create owner account' }).click()
+  await expect(page).toHaveURL(/\/owner\/onboarding/)
+  await expect(page.getByRole('heading', { name: 'Set up your lodge' })).toBeVisible()
+  expect(calls).toEqual(['register', 'sign-in'])
+  await expect(page.getByText(/check your email for a confirmation link/i)).toHaveCount(0)
+})

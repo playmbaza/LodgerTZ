@@ -419,3 +419,9 @@ enabled = true
 verify_jwt = true
 import_map = "./functions/create-receptionist/deno.json"
 entrypoint = "./functions/create-receptionist/index.ts"
+
+[functions.register-owner]
+enabled = true
+verify_jwt = false
+import_map = "./functions/register-owner/deno.json"
+entrypoint = "./functions/register-owner/index.ts"

@@ -117,7 +117,6 @@ export function OwnerSignupPage() {
   const setProfile = useAppStore(state => state.setAuthenticatedProfile)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [sent, setSent] = useState(false)
   const register = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!supabase || busy) return
@@ -128,26 +127,31 @@ export function OwnerSignupPage() {
     if (password !== form.get('confirm')) { setError('The passwords do not match.'); return }
     setBusy(true); setError('')
     try {
-      const { data, error: signupError } = await supabase.auth.signUp({
-        email, password, options: { emailRedirectTo: window.location.origin + '/owner/onboarding', data: { lodgeledger_owner_signup: true } }
-      })
-      if (signupError) throw signupError
-      if (data.session && data.user) {
-        setProfile(await fetchAuthProfile(data.user.id))
-        navigate('/owner/onboarding', { replace: true })
-      } else setSent(true)
+      const { data: created, error: signupError } = await supabase.functions.invoke<{ ok: boolean }>('register-owner', { body: { email, password } })
+      if (signupError) {
+        const response = 'context' in signupError ? signupError.context : undefined
+        const body = response instanceof Response ? await response.json().catch(() => null) : null
+        throw new Error(typeof body?.error === 'string' ? body.error : 'Could not create the account. Please try again.')
+      }
+      if (!created?.ok) throw new Error('Could not create the account. Please try again.')
+      const { data, error: loginError } = await supabase.auth.signInWithPassword({ email, password })
+      if (loginError || !data.session || !data.user) {
+        throw new Error('Your account was created. Sign in with the email and password you just entered.')
+      }
+      setProfile(await fetchAuthProfile(data.user.id))
+      navigate('/owner/onboarding', { replace: true })
     } catch (e) { setError(getSupabaseError(e)) }
     finally { setBusy(false) }
   }
   return <AuthLayout title="Create owner account" description="Set up your lodge and invite your reception team." footer={<Link to="/login">Already registered? Sign in</Link>}>
-    {sent ? <p className="form-success" role="status">Check your email for a confirmation link. After confirming, sign in to complete your lodge setup.</p> : <form className="auth-form" onSubmit={register}>
+    <form className="auth-form" onSubmit={register}>
       <TextField label="Email address" name="email" type="email" required autoComplete="email" />
       <PasswordField label="Password" name="password" minLength={12} required autoComplete="new-password" hint="At least 12 characters." />
       <PasswordField label="Confirm password" name="confirm" minLength={12} required autoComplete="new-password" />
       {error && <p className="form-error" role="alert">{error}</p>}
       {!supabase && <p className="form-error">Authentication is not configured.</p>}
       <SubmitButton busy={busy} disabled={!supabase} idle="Create owner account" pending="Creating…" />
-    </form>}
+    </form>
   </AuthLayout>
 }
 

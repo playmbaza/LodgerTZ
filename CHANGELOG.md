@@ -2,7 +2,7 @@
 
 ## 2.0 — Owner & Reception
 - Two-role sign-in and route model; retired three former portals.
-- Email-confirmed owner self-registration and first lodge setup.
+- Immediate owner self-registration without email confirmation and first lodge setup.
 - Owner-managed rooms, operational reports, guest ledger, settings and receptionist sign-ins.
 - Forward-only database migration disables legacy access while preserving data.
 - Existing reception workflows retained; server-scoped isolation regression tests added.
