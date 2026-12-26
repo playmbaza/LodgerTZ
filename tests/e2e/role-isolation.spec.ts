@@ -37,3 +37,27 @@ test('legacy persisted demo state is deleted and cannot authorize a portal', asy
   expect(await page.evaluate(() => sessionStorage.getItem('ll-role'))).toBeNull()
   await expect(page.getByText(/Mlimani View Lodge|Amina Said/)).toHaveCount(0)
 })
+
+test('owner signup replaces the old invitation workflow', async ({ page }) => {
+  await page.goto('/login')
+  await expect(page.getByRole('link', { name: 'Create your account' })).toBeVisible()
+  await page.getByRole('link', { name: 'Create your account' }).click()
+  await expect(page.getByRole('heading', { name: 'Create owner account' })).toBeVisible()
+  await expect(page.getByLabel('Email address')).toBeVisible()
+})
+
+test('all retired portal URLs redirect to sign in', async ({ page }) => {
+  for (const route of ['/admin/dashboard', '/council/dashboard', '/tra/dashboard']) {
+    await page.goto(route)
+    await expect(page).toHaveURL(/\/login/)
+  }
+})
+
+test('public lodge QR route opens the guest flow without a staff dashboard', async ({page})=>{
+  await page.route('https://guest-test.supabase.co/rest/v1/rpc/guest_lodge_catalog',route=>route.fulfill({json:{name:'Test Lodge',enabled:true,rooms:[]}}))
+  await page.goto('/guest/10000000-0000-4000-8000-000000000001')
+  await expect(page.getByRole('heading',{name:'Welcome'})).toBeVisible()
+  await expect(page.getByRole('button',{name:/Check in/})).toBeVisible()
+  await expect(page.getByRole('button',{name:/Checkout, payment & receipts/})).toBeVisible()
+  await expect(page.getByText('Authenticated workspace')).toHaveCount(0)
+})

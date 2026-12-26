@@ -1,12 +1,10 @@
-const CACHE = 'lodgeledger-tz-v1'
-self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(['/'])))
-  self.skipWaiting()
-})
+const CACHE = 'lodgeledger-tz-v2'
+self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim())
+  event.waitUntil((async () => {
+    for (const key of await caches.keys()) if (key.startsWith('lodgeledger-tz-') && key !== CACHE) await caches.delete(key)
+    await self.clients.claim()
+  })())
 })
-self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET' || event.request.url.includes('/api/')) return
-  event.respondWith(fetch(event.request).catch(() => caches.match(event.request).then((cached) => cached || caches.match('/'))))
-})
+// No offline fallback for authenticated records or API requests. An old
+// cached sign-in shell must not reopen a retired workspace.

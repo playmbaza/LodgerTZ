@@ -357,4 +357,3 @@ export function ShiftPage({ lodgeId }: { lodgeId: string }) {
     </article>
   </>
 }
-

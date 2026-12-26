@@ -17,7 +17,7 @@ export const supabase = config.success
 export const isSupabaseConfigured = supabase !== null
 
 const profileSchema = z.object({
-  role: z.enum(['SYSTEM_ADMIN', 'RECEPTIONIST', 'LODGE_OWNER', 'COUNCIL_OFFICER', 'TRA_OFFICER']),
+  role: z.enum(['RECEPTIONIST', 'LODGE_OWNER']),
   lodge_id: z.string().uuid().nullable(),
   account_status: z.enum(['PENDING_VERIFICATION', 'PENDING_APPROVAL', 'ACTIVE', 'SUSPENDED', 'REJECTED', 'DISABLED'])
 })
@@ -26,11 +26,18 @@ export type AuthProfile = { role: Role; lodgeId: string | null; accountStatus: A
 
 export async function fetchAuthProfile(userId: string): Promise<AuthProfile> {
   if (!supabase) throw new Error('Supabase is not configured.')
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('profiles')
     .select('role,lodge_id,account_status')
     .eq('user_id', userId)
-    .single()
+    .maybeSingle()
+  if (!error && !data) {
+    const { error: setupError } = await supabase.rpc('initialize_owner_profile', {})
+    if (setupError) throw new Error(setupError.message)
+    const updated = await supabase.from('profiles').select('role,lodge_id,account_status').eq('user_id', userId).single()
+    data = updated.data
+    error = updated.error
+  }
   if (error) throw new Error(`Could not load the account role: ${error.message}`)
   const parsed = profileSchema.safeParse(data)
   if (!parsed.success) throw new Error('The account has no valid server-assigned portal role.')
@@ -38,7 +45,7 @@ export async function fetchAuthProfile(userId: string): Promise<AuthProfile> {
     parsed.data.role === 'LODGE_OWNER' &&
     ['PENDING_VERIFICATION', 'PENDING_APPROVAL'].includes(parsed.data.account_status)
   )) {
-    throw new Error('This account is not active. Contact an authorized administrator.')
+    throw new Error('This account is not active. Contact your lodge owner.')
   }
   if (parsed.data.role === 'RECEPTIONIST' && !parsed.data.lodge_id) {
     throw new Error('The account is not assigned to a lodge.')

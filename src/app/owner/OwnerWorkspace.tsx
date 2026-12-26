@@ -1,352 +1,144 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useState, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BedDouble, FileText, Pencil, Send } from 'lucide-react'
-import { getSupabaseError, supabase } from '../../lib/supabase'
-import { Drawer } from '../../components/Drawer'
-import { EmptyState } from '../../components/EmptyState'
-import { SubmitButton, TextField } from '../../components/FormField'
+import { supabase, getSupabaseError } from '../../lib/supabase'
+import { formatTZS } from '../../lib/money'
 import { Kpi } from '../../components/Kpi'
 import { StatusPill } from '../../components/StatusPill'
-import { SkeletonKpiRow, SkeletonTable } from '../../components/Skeleton'
-import { formatWholeTzs } from '../../lib/payments'
+import { TextField, SubmitButton } from '../../components/FormField'
+import { EmptyState } from '../../components/EmptyState'
+import { SkeletonCard, SkeletonTable } from '../../components/Skeleton'
+import type { Database } from '../../types/database'
 
-const client = () => {
-  if (!supabase) throw new Error('Supabase is not configured.')
-  return supabase
+type Room = Database['public']['Tables']['rooms']['Row']
+const money = (value: number) => formatTZS(value * 100)
+const requireClient = () => { if (!supabase) throw new Error('Supabase is not configured.'); return supabase }
+
+export function OwnerWorkspace({ lodgeId, page }: { lodgeId: string; page: string }) {
+  if (page === 'rooms') return <RoomManager lodgeId={lodgeId} />
+  if (page === 'settings') return <LodgeSettings lodgeId={lodgeId} />
+  if (page === 'guest-ledger') return <OwnerLedger lodgeId={lodgeId} />
+  return <OwnerOverview lodgeId={lodgeId} reports={page === 'revenue'} />
 }
 
-type RoomRow = { id: string; number: string; room_type: string; rate: number; status: string; max_occupancy: number; additional_guest_charge: number }
-
-export function OwnerRoomsPage({ lodgeId }: { lodgeId: string }) {
-  const [editing, setEditing] = useState<RoomRow | null>(null)
-  const rooms = useQuery({
-    queryKey: ['owner-rooms', lodgeId],
+function OwnerOverview({ lodgeId, reports }: { lodgeId: string; reports: boolean }) {
+  const dashboard = useQuery({
+    queryKey: ['owner-overview', lodgeId],
     queryFn: async () => {
-      const { data, error } = await client().from('rooms')
-        .select('id,number,room_type,rate,status,max_occupancy,additional_guest_charge')
-        .eq('lodge_id', lodgeId).order('number')
+      const now = new Date()
+      const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
+      const { data, error } = await requireClient().rpc('dashboard', { p_from: start.toISOString(), p_to: now.toISOString() })
       if (error) throw error
-      return data as RoomRow[]
+      return data.find(row => row.lodge_id === lodgeId)
     }
   })
-  const list = useMemo(() => rooms.data ?? [], [rooms.data])
-  const maintenance = list.filter((room) => room.status === 'Maintenance').length
-  return <>
-    <div className="section-heading"><div><p className="eyebrow">Your lodge</p><h2>Rooms</h2></div></div>
-    {rooms.error && <p className="form-error" role="alert">{getSupabaseError(rooms.error)}</p>}
-    {rooms.isPending ? <SkeletonKpiRow count={3} /> : <div className="kpi-grid">
-      <Kpi label="Rooms" value={String(list.length)} />
-      <Kpi label="Under maintenance" value={String(maintenance)} tone={maintenance > 0 ? 'warning' : 'neutral'} />
-    </div>}
-    <article className="panel">
-      <div className="panel-head"><h3>Room setup</h3><span className="access-note">Capacity and extra guest charge</span></div>
-      {rooms.isPending ? <SkeletonTable columns={7} /> : list.length === 0 ? (
-        <EmptyState title="No rooms yet" description="Rooms appear here once the lodge has been set up." />
-      ) : (
-        <div className="table-wrap"><table>
-          <thead><tr><th>Room</th><th>Type</th><th>Status</th><th>Rate</th><th>Max guests</th><th>Extra guest</th><th><span className="sr-only">Action</span></th></tr></thead>
-          <tbody>{list.map((room) => <tr key={room.id}>
-            <td><b>{room.number}</b></td>
-            <td>{room.room_type}</td>
-            <td><StatusPill value={room.status} /></td>
-            <td>{formatWholeTzs(Number(room.rate))}</td>
-            <td>{room.max_occupancy}</td>
-            <td>{formatWholeTzs(Number(room.additional_guest_charge))}</td>
-            <td><button type="button" className="secondary" onClick={() => setEditing(room)}><Pencil size={16} aria-hidden="true" /> Edit capacity</button></td>
-          </tr>)}</tbody>
-        </table></div>
-      )}
-    </article>
-    {editing && <CapacityDrawer room={editing} onClose={() => setEditing(null)} lodgeId={lodgeId} />}
-  </>
-}
-
-function CapacityDrawer({ room, lodgeId, onClose }: { room: RoomRow; lodgeId: string; onClose: () => void }) {
-  const queryClient = useQueryClient()
-  const [maxOccupancy, setMaxOccupancy] = useState(String(room.max_occupancy))
-  const [charge, setCharge] = useState(String(room.additional_guest_charge))
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [done, setDone] = useState(false)
-
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    setError(null)
-    const guests = Number(maxOccupancy)
-    const extra = Number(charge)
-    if (!Number.isSafeInteger(guests) || guests < 1 || guests > 20) { setError('Maximum guests must be a whole number from 1 to 20.'); return }
-    if (!Number.isSafeInteger(extra) || extra < 0) { setError('The extra guest charge must be a whole amount, zero or more.'); return }
-    setBusy(true)
-    try {
-      // Setting capacity is a plain update, so repeating it is harmless.
-      const { error: rpcError } = await client().rpc('configure_room_capacity', { p_room: room.id, p_max_occupancy: guests, p_additional_guest_charge: extra })
-      if (rpcError) throw rpcError
-      setDone(true)
-      await queryClient.invalidateQueries({ queryKey: ['owner-rooms', lodgeId] })
-    } catch (requestError) {
-      setError(getSupabaseError(requestError))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <Drawer eyebrow={`Room ${room.number} · ${room.room_type}`} title={done ? 'Capacity saved' : 'Edit capacity'} onClose={onClose} footer={done ? (
-      <button type="button" className="primary" onClick={onClose}>Done</button>
-    ) : (<>
-      <button type="button" className="secondary" onClick={onClose}>Cancel</button>
-      <SubmitButton busy={busy} form="capacity-form" className="primary" idle="Save capacity" pending="Saving…" />
-    </>)}>
-      {done ? <p className="drawer-note">The room capacity is updated for new stays.</p> : <>
-        <form id="capacity-form" className="form-grid" onSubmit={(event) => void submit(event)}>
-          <TextField name="max" type="number" inputMode="numeric" min={1} max={20} step={1} label="Maximum guests" value={maxOccupancy} disabled={busy} onChange={(event) => setMaxOccupancy(event.target.value)} />
-          <TextField name="charge" type="number" inputMode="numeric" min={0} step={1} label="Extra guest charge per night (TZS)" value={charge} disabled={busy} onChange={(event) => setCharge(event.target.value)} />
-        </form>
-        {error && <p className="form-error" role="alert">{error}</p>}
-      </>}
-    </Drawer>
-  )
-}
-
-type ComplianceRow = { id: string; record_type: string; period_start: string | null; period_end: string | null; status: string; reference: string | null; created_at: string }
-
-export function OwnerCompliancePage({ lodgeId }: { lodgeId: string }) {
-  const records = useQuery({
-    queryKey: ['owner-compliance', lodgeId],
-    queryFn: async () => {
-      const { data, error } = await client().from('compliance_records')
-        .select('id,record_type,period_start,period_end,status,reference,created_at')
-        .eq('lodge_id', lodgeId).order('created_at', { ascending: false })
-      if (error) throw error
-      return data as ComplianceRow[]
-    }
-  })
-  const list = records.data ?? []
-  return <>
-    <div className="section-heading"><div><p className="eyebrow">Your lodge</p><h2>Compliance</h2></div></div>
-    {records.error && <p className="form-error" role="alert">{getSupabaseError(records.error)}</p>}
-    <article className="panel">
-      <div className="panel-head"><h3>Compliance records</h3><span className="access-note">Maintained by the lodge's authorities</span></div>
-      {records.isPending ? <SkeletonTable columns={5} /> : list.length === 0 ? (
-        <EmptyState title="No compliance records" description="Compliance records for this lodge appear here when they are opened." />
-      ) : (
-        <div className="table-wrap"><table>
-          <thead><tr><th>Type</th><th>Period</th><th>Status</th><th>Reference</th><th>Opened</th></tr></thead>
-          <tbody>{list.map((row) => <tr key={row.id}>
-            <td>{row.record_type}</td>
-            <td>{row.period_start ? `${row.period_start} to ${row.period_end ?? '…'}` : '—'}</td>
-            <td><StatusPill value={row.status} /></td>
-            <td>{row.reference ?? '—'}</td>
-            <td>{new Date(row.created_at).toLocaleDateString()}</td>
-          </tr>)}</tbody>
-        </table></div>
-      )}
-    </article>
-  </>
-}
-
-type ShiftRow = { id: string; user_id: string; opened_at: string; closed_at: string | null; opening_cash: number; expected_cash: number | null; counted_cash: number | null; difference: number | null }
-type StaffRow = { user_id: string; job_title: string | null }
-
-export function OwnerStaffLogsPage({ lodgeId }: { lodgeId: string }) {
-  const shifts = useQuery({
-    queryKey: ['owner-shifts', lodgeId],
-    queryFn: async () => {
-      const { data, error } = await client().from('staff_shifts')
-        .select('id,user_id,opened_at,closed_at,opening_cash,expected_cash,counted_cash,difference')
-        .eq('lodge_id', lodgeId).order('opened_at', { ascending: false }).limit(100)
-      if (error) throw error
-      return data as ShiftRow[]
-    }
-  })
-  const staff = useQuery({
-    queryKey: ['owner-staff-titles', lodgeId],
-    queryFn: async () => {
-      const { data, error } = await client().from('staff_members').select('user_id,job_title').eq('lodge_id', lodgeId)
-      if (error) throw error
-      return data as StaffRow[]
-    }
-  })
-  const titles = useMemo(() => new Map((staff.data ?? []).map((row) => [row.user_id, row.job_title ?? 'Staff'])), [staff.data])
-  const list = shifts.data ?? []
-  const shortfalls = list.filter((row) => row.difference !== null && Number(row.difference) < 0).length
-  const loadError = shifts.error ?? staff.error
-  return <>
-    <div className="section-heading"><div><p className="eyebrow">Your lodge</p><h2>Staff shift logs</h2></div></div>
-    {loadError && <p className="form-error" role="alert">{getSupabaseError(loadError)}</p>}
-    {shifts.isPending ? <SkeletonKpiRow count={2} /> : <div className="kpi-grid">
-      <Kpi label="Shifts shown" value={String(list.length)} note="Latest 100" />
-      <Kpi label="Closed short" value={String(shortfalls)} tone={shortfalls > 0 ? 'warning' : 'neutral'} note="Counted cash below expected" />
-    </div>}
-    <article className="panel">
-      <div className="panel-head"><h3>Shifts</h3></div>
-      {shifts.isPending ? <SkeletonTable columns={6} /> : list.length === 0 ? (
-        <EmptyState title="No shifts yet" description="Shifts opened by your staff appear here." />
-      ) : (
-        <div className="table-wrap"><table>
-          <thead><tr><th>Staff</th><th>Opened</th><th>Closed</th><th>Opening cash</th><th>Expected</th><th>Difference</th></tr></thead>
-          <tbody>{list.map((row) => <tr key={row.id}>
-            <td>{titles.get(row.user_id) ?? 'Staff'}</td>
-            <td>{new Date(row.opened_at).toLocaleString()}</td>
-            <td>{row.closed_at ? new Date(row.closed_at).toLocaleString() : <StatusPill value="Open" />}</td>
-            <td>{formatWholeTzs(Number(row.opening_cash))}</td>
-            <td>{row.expected_cash === null ? '—' : formatWholeTzs(Number(row.expected_cash))}</td>
-            <td>{row.difference === null ? '—' : formatWholeTzs(Number(row.difference))}</td>
-          </tr>)}</tbody>
-        </table></div>
-      )}
-    </article>
-  </>
-}
-
-type SummaryRow = { id: string; period: string; rooms: number; booked_turnover: number; collected: number; refunded: number; expenses: number; occupied_nights: number; declared_turnover: number | null }
-type ReturnRow = { id: string; period: string; declared_turnover: number; status: string; submitted_at: string | null }
-
-export function OwnerReportsPage({ lodgeId }: { lodgeId: string }) {
   const summaries = useQuery({
-    queryKey: ['owner-summaries', lodgeId],
+    queryKey: ['owner-reports', lodgeId], enabled: reports,
     queryFn: async () => {
-      const { data, error } = await client().from('monthly_lodge_summaries')
-        .select('id,period,rooms,booked_turnover,collected,refunded,expenses,occupied_nights,declared_turnover')
-        .eq('lodge_id', lodgeId).order('period', { ascending: false }).limit(12)
+      const { data, error } = await requireClient().from('monthly_lodge_summaries').select('*').eq('lodge_id', lodgeId).order('period', { ascending: false }).limit(12)
       if (error) throw error
-      return data as SummaryRow[]
+      return data
     }
   })
-  const returns = useQuery({
-    queryKey: ['owner-returns', lodgeId],
+  const shifts = useQuery({
+    queryKey: ['owner-shifts', lodgeId], enabled: reports,
     queryFn: async () => {
-      const { data, error } = await client().from('returns')
-        .select('id,period,declared_turnover,status,submitted_at')
-        .eq('lodge_id', lodgeId).order('period', { ascending: false }).limit(24)
+      const { data, error } = await requireClient().from('staff_shifts').select('*').eq('lodge_id', lodgeId).order('opened_at', { ascending: false }).limit(30)
       if (error) throw error
-      return data as ReturnRow[]
+      return data
     }
   })
-  const [submitting, setSubmitting] = useState(false)
-  const summaryRows = summaries.data ?? []
-  const returnRows = returns.data ?? []
-  const loadError = summaries.error ?? returns.error
+  if (dashboard.error) return <p role="alert" className="form-error">{getSupabaseError(dashboard.error)}</p>
+  if (dashboard.isPending) return <SkeletonCard lines={5} />
+  const row = dashboard.data
+  if (!row) return <EmptyState title="No lodge data" description="Choose an active lodge with your owner access." />
   return <>
-    <div className="section-heading">
-      <div><p className="eyebrow">Your lodge</p><h2>Reports and returns</h2></div>
-      <button type="button" className="primary" onClick={() => setSubmitting(true)}><Send size={16} aria-hidden="true" /> Submit return</button>
-    </div>
-    {loadError && <p className="form-error" role="alert">{getSupabaseError(loadError)}</p>}
-    <article className="panel">
-      <div className="panel-head"><h3>Monthly summaries</h3><span className="access-note">Latest 12 months</span></div>
-      {summaries.isPending ? <SkeletonTable columns={6} /> : summaryRows.length === 0 ? (
-        <EmptyState title="No summaries yet" description="A monthly summary appears once the month has closed." />
-      ) : (
-        <div className="table-wrap"><table>
-          <thead><tr><th>Month</th><th>Booked</th><th>Collected</th><th>Refunded</th><th>Expenses</th><th>Occupied nights</th></tr></thead>
-          <tbody>{summaryRows.map((row) => <tr key={row.id}>
-            <td>{new Date(`${row.period}T00:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</td>
-            <td>{formatWholeTzs(Number(row.booked_turnover))}</td>
-            <td>{formatWholeTzs(Number(row.collected))}</td>
-            <td>{formatWholeTzs(Number(row.refunded))}</td>
-            <td>{formatWholeTzs(Number(row.expenses))}</td>
-            <td>{row.occupied_nights}</td>
-          </tr>)}</tbody>
-        </table></div>
-      )}
-    </article>
-    <article className="panel">
-      <div className="panel-head"><h3>Submitted returns</h3><FileText size={18} aria-hidden="true" /></div>
-      {returns.isPending ? <SkeletonTable columns={4} /> : returnRows.length === 0 ? (
-        <EmptyState title="No returns submitted" description="Submit a return with the declared turnover for the month." />
-      ) : (
-        <div className="table-wrap"><table>
-          <thead><tr><th>Month</th><th>Declared turnover</th><th>Status</th><th>Submitted</th></tr></thead>
-          <tbody>{returnRows.map((row) => <tr key={row.id}>
-            <td>{new Date(`${row.period}T00:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</td>
-            <td>{formatWholeTzs(Number(row.declared_turnover))}</td>
-            <td><StatusPill value={row.status} /></td>
-            <td>{row.submitted_at ? new Date(row.submitted_at).toLocaleString() : '—'}</td>
-          </tr>)}</tbody>
-        </table></div>
-      )}
-    </article>
-    {submitting && <SubmitReturnDrawer lodgeId={lodgeId} onClose={() => setSubmitting(false)} />}
+    <div className="section-heading"><h2>{row.lodge_name}</h2><span className="muted-text">Current month</span></div>
+    <div className="kpi-grid"><Kpi label="Booked turnover" value={money(Number(row.booked_turnover))} /><Kpi label="Payments collected" value={money(Number(row.cash_collected))} /><Kpi label="Occupied rooms" value={String(row.occupied) + ' / ' + String(row.rooms)} /><Kpi label="Guest nights" value={String(row.booked_nights)} /></div>
+    {!reports && <article className="panel"><h2>Manage your lodge</h2><p>Use Rooms to set up inventory and rates, and Receptionists to create staff logins. Review stay and payment records from your guest ledger and reports.</p></article>}
+    {reports && <>
+      <article className="panel"><h2>Monthly summaries</h2>{summaries.error ? <p className="form-error">{getSupabaseError(summaries.error)}</p> : summaries.isPending ? <SkeletonTable columns={4} /> : !summaries.data?.length ? <EmptyState title="No monthly summaries yet" description="Summary records appear after the monthly reporting job runs." /> : <div className="table-wrap"><table><thead><tr><th>Month</th><th>Booked</th><th>Collected</th><th>Expenses</th></tr></thead><tbody>{summaries.data.map(r => <tr key={r.id}><td>{r.period.slice(0, 7)}</td><td>{money(r.booked_turnover)}</td><td>{money(r.collected)}</td><td>{money(r.expenses)}</td></tr>)}</tbody></table></div>}</article>
+      <article className="panel"><h2>Recent cash shifts</h2>{shifts.error ? <p className="form-error">{getSupabaseError(shifts.error)}</p> : shifts.isPending ? <SkeletonTable columns={5} /> : !shifts.data?.length ? <EmptyState title="No shifts yet" description="Reception staff can open and close cash shifts." /> : <div className="table-wrap"><table><thead><tr><th>Opened</th><th>Status</th><th>Expected</th><th>Counted</th><th>Difference</th></tr></thead><tbody>{shifts.data.map(s => <tr key={s.id}><td>{new Date(s.opened_at).toLocaleString()}</td><td>{s.closed_at ? 'Closed' : 'Open'}</td><td>{s.expected_cash == null ? '—' : money(s.expected_cash)}</td><td>{s.counted_cash == null ? '—' : money(s.counted_cash)}</td><td>{s.difference == null ? '—' : money(s.difference)}</td></tr>)}</tbody></table></div>}</article>
+    </>}
   </>
 }
 
-function SubmitReturnDrawer({ lodgeId, onClose }: { lodgeId: string; onClose: () => void }) {
-  const queryClient = useQueryClient()
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7))
-  const [turnover, setTurnover] = useState('')
+function RoomManager({ lodgeId }: { lodgeId: string }) {
+  const client = useQueryClient()
+  const req = useRef(crypto.randomUUID())
+  const [editing, setEditing] = useState<Room | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [done, setDone] = useState(false)
-
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const rooms = useQuery({ queryKey: ['owner-rooms', lodgeId], queryFn: async () => {
+    const { data, error } = await requireClient().from('rooms').select('*').eq('lodge_id', lodgeId).order('number')
+    if (error) throw error
+    return data
+  } })
+  const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (busy || done) return
-    setError(null)
-    const period = /^\d{4}-\d{2}$/.test(month) ? `${month}-01` : null
-    const amount = Number(turnover)
-    if (!period) { setError('Choose the month for this return.'); return }
-    if (!Number.isSafeInteger(amount) || amount < 0) { setError('Enter the declared turnover as a whole amount, zero or more.'); return }
-    setBusy(true)
+    const form = event.currentTarget
+    const values = new FormData(form)
+    const number = String(values.get('number') ?? '').trim()
+    const type = String(values.get('type') ?? '').trim()
+    const rate = Number(values.get('rate'))
+    const capacity = Number(values.get('capacity'))
+    const extra = Number(values.get('extra'))
+    if (!number || !type || !Number.isSafeInteger(rate) || rate <= 0 || !Number.isInteger(capacity) || capacity < 1 || capacity > 20 || !Number.isSafeInteger(extra) || extra < 0) { setError('Enter valid room details and whole-number amounts.'); return }
+    setBusy(true); setError(''); setMessage('')
     try {
-      // submit_return has no request id, so the form locks after one successful submission to prevent duplicates.
-      const { error: rpcError } = await client().rpc('submit_return', { p_lodge: lodgeId, p_period: period, p_turnover: amount })
-      if (rpcError) throw rpcError
-      setDone(true)
-      await queryClient.invalidateQueries({ queryKey: ['owner-returns', lodgeId] })
-    } catch (requestError) {
-      setError(getSupabaseError(requestError))
-    } finally {
-      setBusy(false)
-    }
+      let id = editing?.id
+      if (id) {
+        const { error } = await requireClient().rpc('update_room', { p_room: id, p_number: number, p_room_type: type, p_rate: rate })
+        if (error) throw error
+      } else {
+        const { data, error } = await requireClient().rpc('create_room', { p_lodge: lodgeId, p_number: number, p_room_type: type, p_rate: rate, p_request: req.current })
+        if (error) throw error
+        if (!data) throw new Error('Room creation returned no room ID.')
+        id = data
+      }
+      const { error } = await requireClient().rpc('configure_room_capacity', { p_room: id, p_max_occupancy: capacity, p_additional_guest_charge: extra })
+      if (error) throw error
+      req.current = crypto.randomUUID(); setEditing(null); form.reset(); setMessage('Room saved.')
+    } catch (e) { setError(getSupabaseError(e)) }
+    finally { setBusy(false); await client.invalidateQueries({ queryKey: ['owner-rooms', lodgeId] }); await client.invalidateQueries({ queryKey: ['owner-overview', lodgeId] }) }
   }
-
-  return (
-    <Drawer eyebrow="Monthly return" title={done ? 'Return submitted' : 'Submit return'} onClose={onClose} footer={done ? (
-      <button type="button" className="primary" onClick={onClose}>Done</button>
-    ) : (<>
-      <button type="button" className="secondary" onClick={onClose}>Cancel</button>
-      <SubmitButton busy={busy} form="return-form" className="primary" idle="Submit return" pending="Submitting…" />
-    </>)}>
-      {done ? <p className="drawer-note">Your return is with the authorities for review.</p> : <>
-        <form id="return-form" className="form-grid" onSubmit={(event) => void submit(event)}>
-          <TextField name="month" type="month" label="Month" value={month} disabled={busy} onChange={(event) => setMonth(event.target.value)} />
-          <TextField name="turnover" type="number" inputMode="numeric" min={0} step={1} label="Declared turnover (TZS)" value={turnover} disabled={busy} onChange={(event) => setTurnover(event.target.value)} />
-        </form>
-        {error && <p className="form-error" role="alert">{error}</p>}
-      </>}
-    </Drawer>
-  )
+  return <><article className="panel"><h2>{editing ? 'Edit room ' + editing.number : 'Add room'}</h2>
+    <form key={editing?.id ?? 'new'} className="form-stack" onSubmit={save}><div className="form-grid">
+      <TextField name="number" label="Room number" defaultValue={editing?.number} required maxLength={20} />
+      <TextField name="type" label="Room type" defaultValue={editing?.room_type ?? 'Standard'} required maxLength={80} />
+      <TextField name="rate" label="Nightly rate (TZS)" type="number" min={1} step={1} defaultValue={editing?.rate} required />
+      <TextField name="capacity" label="Maximum guests" type="number" min={1} max={20} defaultValue={editing?.max_occupancy ?? 1} required />
+      <TextField name="extra" label="Extra guest charge (TZS)" type="number" min={0} step={1} defaultValue={editing?.additional_guest_charge ?? 0} required />
+    </div>{error && <p className="form-error" role="alert">{error}</p>}{message && <p className="form-success" role="status">{message}</p>}
+    <div><SubmitButton busy={busy} idle={editing ? 'Save changes' : 'Add room'} pending="Saving…" className="primary" /> {editing && <button type="button" className="secondary" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>}</div></form></article>
+    <article className="panel"><h2>Rooms</h2>{rooms.error ? <p className="form-error">{getSupabaseError(rooms.error)}</p> : rooms.isPending ? <SkeletonTable columns={5} /> : !rooms.data?.length ? <EmptyState title="No rooms yet" description="Add your first room above." /> : <div className="table-wrap"><table><thead><tr><th>Room</th><th>Type</th><th>Rate</th><th>Capacity</th><th>Status</th><th></th></tr></thead><tbody>{rooms.data.map(room => <tr key={room.id}><td>{room.number}</td><td>{room.room_type}</td><td>{money(room.rate)}</td><td>{room.max_occupancy}</td><td><StatusPill value={room.status} /></td><td><button className="secondary" disabled={busy} onClick={() => { setEditing(room); setError(''); setMessage('') }}>Edit</button></td></tr>)}</tbody></table></div>}</article></>
 }
 
-type LodgeProfile = { id: string; name: string; region: string; district: string; council: string; ward: string; tin: string; vrn: string | null; license_no: string; status: string }
+function OwnerLedger({ lodgeId }: { lodgeId: string }) {
+  const ledger = useQuery({ queryKey: ['owner-ledger', lodgeId], queryFn: async () => {
+    const { data, error } = await requireClient().rpc('owner_stay_ledger', { p_lodge: lodgeId, p_limit: 100 })
+    if (error) throw error
+    return data
 
-export function OwnerSettingsPage({ lodgeId }: { lodgeId: string }) {
-  const lodge = useQuery({
-    queryKey: ['owner-lodge-profile', lodgeId],
-    queryFn: async () => {
-      const { data, error } = await client().from('lodges')
-        .select('id,name,region,district,council,ward,tin,vrn,license_no,status').eq('id', lodgeId).single()
+  } })
+  return <article className="panel"><h2>Recent stays</h2><p className="muted-text">Guest identity details remain restricted to reception.</p>{ledger.error ? <p className="form-error">{getSupabaseError(ledger.error)}</p> : ledger.isPending ? <SkeletonTable columns={6} /> : !ledger.data?.length ? <EmptyState title="No stays yet" description="Reception check-ins will appear here." /> : <div className="table-wrap"><table><thead><tr><th>Room</th><th>Check-in</th><th>Booked</th><th>Paid</th><th>Balance</th><th>Status</th></tr></thead><tbody>{ledger.data.map(s => <tr key={s.stay_id}><td>{s.room}</td><td>{new Date(s.check_in).toLocaleDateString()}</td><td>{money(s.booked)}</td><td>{money(s.paid)}</td><td>{money(Number(s.booked) - Number(s.paid))}</td><td>{s.check_out ? 'Checked out' : 'Active'}</td></tr>)}</tbody></table></div>}</article>
+}
+
+function LodgeSettings({ lodgeId }: { lodgeId: string }) {
+  const queryClient = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const lodge = useQuery({ queryKey: ['owner-lodge', lodgeId], queryFn: async () => { const { data, error } = await requireClient().from('lodges').select('id,name,region,district,council,ward,phone,street').eq('id', lodgeId).single(); if (error) throw error; return data } })
+  const save = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); const form = new FormData(event.currentTarget); setBusy(true); setError(''); setMessage('')
+    try {
+      const { error } = await requireClient().rpc('update_lodge', { p_lodge: lodgeId, p_name: String(form.get('name') ?? '').trim(), p_phone: String(form.get('phone') ?? '').trim() || null, p_street: String(form.get('street') ?? '').trim() || null })
       if (error) throw error
-      return data as LodgeProfile
-    }
-  })
-  const profile = lodge.data
-  const rows: [string, string | null | undefined][] = profile ? [
-    ['Lodge name', profile.name], ['Status', profile.status], ['Region', profile.region], ['District', profile.district],
-    ['Council', profile.council], ['Ward', profile.ward], ['TIN', profile.tin], ['VRN', profile.vrn], ['Licence number', profile.license_no]
-  ] : []
-  return <>
-    <div className="section-heading"><div><p className="eyebrow">Your lodge</p><h2>Lodge settings</h2></div></div>
-    {lodge.error && <p className="form-error" role="alert">{getSupabaseError(lodge.error)}</p>}
-    <article className="panel">
-      <div className="panel-head"><h3>Registered details</h3><span className="access-note">Changes are made by the registering authority</span></div>
-      {lodge.isPending ? <SkeletonTable columns={2} /> : (
-        <dl className="receipt-lines">
-          {rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}
-        </dl>
-      )}
-    </article>
-    <p className="access-note"><BedDouble size={14} aria-hidden="true" /> Room capacity is managed on the Rooms page.</p>
-  </>
+      setMessage('Settings saved.'); await queryClient.invalidateQueries({ queryKey: ['owner-lodge', lodgeId] }); await queryClient.invalidateQueries({ queryKey: ['owner-overview', lodgeId] })
+    } catch (e) { setError(getSupabaseError(e)) } finally { setBusy(false) }
+  }
+  if (lodge.error) return <p className="form-error">{getSupabaseError(lodge.error)}</p>
+  if (!lodge.data) return <SkeletonCard lines={4} />
+  return <article className="panel"><h2>Lodge details</h2><p>{[lodge.data.ward, lodge.data.council, lodge.data.district, lodge.data.region].filter(Boolean).join(' · ')}</p><form className="form-stack" onSubmit={save}><div className="form-grid"><TextField name="name" label="Lodge name" defaultValue={lodge.data.name} required maxLength={200} /><TextField name="phone" label="Phone" defaultValue={lodge.data.phone ?? ''} maxLength={32} /><TextField name="street" label="Street / address" defaultValue={lodge.data.street ?? ''} maxLength={200} /></div>{error && <p className="form-error" role="alert">{error}</p>}{message && <p className="form-success" role="status">{message}</p>}<div><SubmitButton busy={busy} idle="Save settings" pending="Saving…" className="primary" /></div></form></article>
 }

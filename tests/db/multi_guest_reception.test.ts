@@ -81,7 +81,7 @@ describe('Multi-guest and reception-completion workflows', () => {
       create role authenticated nologin;
       create role service_role nologin bypassrls;
       create schema auth;
-      create table auth.users(id uuid primary key, email text unique, email_confirmed_at timestamptz);
+      create table auth.users(id uuid primary key, email text unique, email_confirmed_at timestamptz, raw_user_meta_data jsonb, raw_app_meta_data jsonb);
       create function auth.uid() returns uuid language sql stable as $$
         select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
       $$;
@@ -117,11 +117,26 @@ describe('Multi-guest and reception-completion workflows', () => {
     const migrationFiles = (await readdir(join(process.cwd(), 'supabase', 'migrations')))
       .filter((file) => file.endsWith('.sql'))
       .sort()
-    for (const migration of migrationFiles) {
+    const fresh = process.env.TEST_FRESH_INSTALL === '1'
+    for (const migration of fresh ? migrationFiles.slice(0,4) : migrationFiles) {
+      if (migration === '20261226000100_owner_reception_only.sql') {
+        await database.exec(`insert into auth.users(id,email,email_confirmed_at) values
+          ('99999999-0000-4000-8000-000000000001','retired-admin@example.test',now()),
+          ('99999999-0000-4000-8000-000000000002','retired-council@example.test',now()),
+          ('99999999-0000-4000-8000-000000000003','retired-tax@example.test',now());
+          insert into public.profiles(user_id,role,region,council,account_status) values
+          ('99999999-0000-4000-8000-000000000001','SYSTEM_ADMIN',null,null,'ACTIVE'),
+          ('99999999-0000-4000-8000-000000000002','COUNCIL_OFFICER','Fixture Region','Fixture Council','ACTIVE'),
+          ('99999999-0000-4000-8000-000000000003','TRA_OFFICER','Fixture Region',null,'ACTIVE');`)
+      }
       const source = await readFile(join(process.cwd(), 'supabase', 'migrations', migration), 'utf8')
       await database.exec(source)
     }
 
+    if (fresh) {
+      for (const file of (await readdir(join(process.cwd(),'supabase','fresh-install'))).filter(x=>x.endsWith('.sql')).sort())
+        await database.exec(await readFile(join(process.cwd(),'supabase','fresh-install',file),'utf8'))
+    }
     await database.exec(`
       insert into public.lodges(id,name,owner_name,region,district,council,ward,tin,license_no) values
         ('${ids.lodgeOne}','Test Lodge','Test Owner','Test Region','Test District','Test Council','Central','900-111-001','TEST-001'),
@@ -157,9 +172,126 @@ describe('Multi-guest and reception-completion workflows', () => {
         ('${ids.council}','${ids.district}','COUNCIL','Fixture Council',true),
         ('${ids.ward}','${ids.council}','WARD','Fixture Ward',true);
     `)
-  }, 60000)
+  }, 120000)
 
   afterAll(async () => { await database?.close() })
+
+  it('disables all three retired roles and revokes their public RPCs', async () => {
+    if (process.env.TEST_FRESH_INSTALL === '1') {
+      const roles = await database.query<{role:string}>('select unnest(enum_range(null::public.portal_role))::text as role')
+      expect(roles.rows.map(r=>r.role).sort()).toEqual(['LODGE_OWNER','RECEPTIONIST'])
+      const admin = await database.query<{fn:null}>("select to_regprocedure('public.admin_dashboard()') as fn")
+      expect(admin.rows[0].fn).toBeNull()
+      return
+    }
+    const status = await database.query<{ account_status: string }>(`select account_status from public.profiles where role not in ('LODGE_OWNER','RECEPTIONIST')`)
+    expect(status.rows).toHaveLength(3)
+    expect(status.rows.every(row => row.account_status === 'DISABLED')).toBe(true)
+    const perms = await database.query<{ allowed: boolean }>(`select has_function_privilege('authenticated', 'public.admin_dashboard()', 'EXECUTE') as allowed`)
+    expect(perms.rows[0].allowed).toBe(false)
+    for (const id of ['99999999-0000-4000-8000-000000000001','99999999-0000-4000-8000-000000000002','99999999-0000-4000-8000-000000000003']) {
+      await actAs(database,id)
+      await database.exec('set role authenticated')
+      try {
+        const data = await database.query('select id from public.lodges')
+        expect(data.rows).toHaveLength(0)
+        await expect(database.query('select public.initialize_owner_profile()')).rejects.toThrow(/confirmed owner/i)
+      } finally { await database.exec('reset role') }
+    }
+  })
+
+  it('allows an email-verified signup to create only its own lodge and create rooms', async () => {
+    const owner = '99999999-0000-4000-8000-000000000004'
+    await database.query(`insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values ($1,'signup@example.test',now(),'{"lodgeledger_owner_signup":true}')`,[owner])
+    await actAs(database, owner)
+    await database.exec('set role authenticated')
+    try {
+      await database.query('select public.initialize_owner_profile()')
+      const result = await database.query<{ lodge_id: string }>('select public.owner_setup_lodge($1,$2,$3,$4,$5) as lodge_id', ['New Lodge','New Owner','+255712345678',ids.ward,null])
+      const lodge = result.rows[0].lodge_id
+      const retry = await database.query<{ lodge_id: string }>('select public.owner_setup_lodge($1,$2,$3,$4,$5) as lodge_id', ['New Lodge','New Owner','+255712345678',ids.ward,null])
+      expect(retry.rows[0].lodge_id).toBe(lodge)
+      const visible = await database.query<{ id: string }>('select id from public.lodges')
+      expect(visible.rows.map(r=>r.id)).toEqual([lodge])
+      await database.query('select public.create_room($1,$2,$3,$4,$5)', [lodge,'A1','Standard',20000,crypto.randomUUID()])
+      await expect(database.query('select public.create_room($1,$2,$3,$4,$5)', [ids.lodgeOne,'A1','Standard',20000,crypto.randomUUID()])).rejects.toThrow(/forbidden/i)
+      await expect(database.query('select * from public.owner_staff_directory($1)', [ids.lodgeOne])).rejects.toThrow(/owner access/i)
+    } finally { await database.exec('reset role') }
+  })
+
+  it('rejects unverified signups and prevents receptionists creating lodges', async () => {
+    const user = '99999999-0000-4000-8000-000000000005'
+    await database.query(`insert into auth.users(id,email,raw_user_meta_data) values ($1,'unverified@example.test','{"lodgeledger_owner_signup":true}')`, [user])
+    await actAs(database,user)
+    await expect(database.query('select public.initialize_owner_profile()')).rejects.toThrow(/confirmed owner/i)
+    await actAs(database,ids.receptionist)
+    await expect(database.query('select public.owner_setup_lodge($1,$2,$3,$4,$5)', ['Fake','Staff','+255712345678',ids.ward,null])).rejects.toThrow(/confirmed owner/i)
+  })
+
+  it('processes guest QR check-in, verified payment, receipt and checkout without a guest account', async () => {
+    const code=crypto.randomUUID();const payRequest=crypto.randomUUID()
+    await actAs(database,ids.owner)
+    const room=(await database.query<{id:string}>('select public.create_room($1,$2,$3,$4,$5) as id',[ids.lodgeOne,'Self-01','Standard',30000,crypto.randomUUID()])).rows[0].id
+    await database.exec('set role authenticated')
+    try {
+      await database.query('select public.set_guest_access($1,true)',[ids.lodgeOne])
+      await database.query('select public.set_guest_payment_instructions($1,$2)',[ids.lodgeOne,'Pay at reception'])
+    } finally {await database.exec('reset role')}
+    await actAs(database,'')
+    await database.exec('set role anon')
+    let request:string
+    try {
+      const cat=(await database.query<{catalog:{enabled:boolean;rooms:{id:string}[]}}>('select public.guest_lodge_catalog($1,1) as catalog',[ids.lodgeOne])).rows[0].catalog
+      expect(cat.enabled).toBe(true);expect(cat.rooms.some(r=>r.id===room)).toBe(true)
+      const payload=JSON.stringify(intl({full_name:'Self Service Guest',phone:'+14155550123',id_type:'Passport',id_number:'SS-001'}))
+      request=(await database.query<{id:string}>('select public.guest_submit_checkin($1,$2,$3,1,30000,$4::jsonb) as id',[ids.lodgeOne,code,room,payload])).rows[0].id
+      const retry=(await database.query<{id:string}>('select public.guest_submit_checkin($1,$2,$3,1,30000,$4::jsonb) as id',[ids.lodgeOne,code,room,payload])).rows[0].id
+      expect(retry).toBe(request)
+      expect((await database.query<{status:{status:string}}>('select public.guest_stay_status($1,$2) as status',[ids.lodgeOne,code])).rows[0].status.status).toBe('PENDING')
+      await expect(database.query('select public.guest_stay_status($1,$2)',[ids.lodgeTwo,code])).rejects.toThrow(/not found/i)
+      await expect(database.query('select public.reception_review_guest_checkin($1,true)',[request])).rejects.toThrow(/permission denied/i)
+      await expect(database.query('select public.guest_claim_payment($1,$2,$3,30000,$4,$5,false)',[ids.lodgeOne,code,payRequest,'M-Pesa','MPESA-123'])).rejects.toThrow(/approve/i)
+    } finally { await database.exec('reset role') }
+    const before=(await database.query<{status:string}>('select status from public.rooms where id=$1',[room])).rows[0]
+    expect(before.status).toBe('Available')
+    await actAs(database,ids.receptionistTwo)
+    await database.exec('set role authenticated')
+    try {await expect(database.query('select public.reception_review_guest_checkin($1,true)',[request!])).rejects.toThrow(/forbidden/i)} finally {await database.exec('reset role')}
+    await actAs(database,ids.receptionist)
+    await database.exec('set role authenticated')
+    try {
+      const queue=(await database.query<{q:{checkins:{id:string}[]}}>('select public.reception_guest_queue($1) as q',[ids.lodgeOne])).rows[0].q
+      expect(queue.checkins.some(r=>r.id===request)).toBe(true)
+      await database.query('select public.reception_review_guest_checkin($1,true)',[request!])
+      await database.query('select public.reception_review_guest_checkin($1,true)',[request!])
+    } finally {await database.exec('reset role')}
+    await actAs(database,'');await database.exec('set role anon')
+    let claim:string
+    try{
+      const approved=(await database.query<{s:{status:string;balance:number;payment_instructions:string}}>('select public.guest_stay_status($1,$2) as s',[ids.lodgeOne,code])).rows[0].s
+      expect(approved.status).toBe('APPROVED');expect(approved.balance).toBe(30000);expect(approved.payment_instructions).toBe('Pay at reception')
+      claim=(await database.query<{id:string}>('select public.guest_claim_payment($1,$2,$3,30000,$4,$5,true) as id',[ids.lodgeOne,code,payRequest,'M-Pesa','MPESA-123'])).rows[0].id
+      const pending=(await database.query<{s:{payment_pending:boolean;paid:number;receipts:unknown[];checkout_requested:boolean}}>('select public.guest_stay_status($1,$2) as s',[ids.lodgeOne,code])).rows[0].s
+      expect(pending.payment_pending).toBe(true);expect(pending.paid).toBe(0);expect(pending.receipts).toHaveLength(0);expect(pending.checkout_requested).toBe(true)
+      await expect(database.query('select public.reception_review_guest_payment($1,true)',[claim])).rejects.toThrow(/permission denied/i)
+    }finally{await database.exec('reset role')}
+    const stay=(await database.query<{stay_id:string}>('select stay_id from private.guest_self_requests where id=$1',[request!])).rows[0].stay_id
+    await actAs(database,ids.receptionist);await database.exec('set role authenticated')
+    try{
+      await expect(database.query('select public.reception_approve_guest_checkout($1)',[request!])).rejects.toThrow(/settle/i)
+      await expect(database.query('select public.check_out($1)',[stay])).rejects.toThrow(/balance/i)
+      await database.query('select public.reception_review_guest_payment($1,true)',[claim!])
+      await database.query('select public.reception_review_guest_payment($1,true)',[claim!])
+      await database.query('select public.reception_approve_guest_checkout($1)',[request!])
+    }finally{await database.exec('reset role')}
+    await actAs(database,'');await database.exec('set role anon')
+    try{
+      const final=(await database.query<{s:{status:string;paid:number;balance:number;receipts:{amount:number}[]}}>('select public.guest_stay_status($1,$2) as s',[ids.lodgeOne,code])).rows[0].s
+      expect(final.status).toBe('CHECKED_OUT');expect(final.paid).toBe(30000);expect(final.balance).toBe(0);expect(final.receipts).toHaveLength(1);expect(final.receipts[0].amount).toBe(30000)
+      await expect(database.query('select * from private.guest_self_requests')).rejects.toThrow(/permission denied/i)
+    }finally{await database.exec('reset role')}
+    expect((await database.query<{status:string}>('select status from public.rooms where id=$1',[room])).rows[0].status).toBe('Needs Cleaning')
+  })
 
   it('runs a multi-guest check-in with three guests and an initial payment', async () => {
     await actAs(database, ids.receptionist)

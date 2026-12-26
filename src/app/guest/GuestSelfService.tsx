@@ -1,0 +1,208 @@
+import { useRef, useState } from 'react'
+import { useParams } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { ArrowLeft, ArrowRight, BedDouble, CheckCircle2, ClipboardCheck, Copy, Download, LogIn, LogOut, ReceiptText, RefreshCw, ShieldCheck, Wallet } from 'lucide-react'
+import { getSupabaseError, supabase } from '../../lib/supabase'
+import { countryCodeOptions } from '../../lib/countries'
+import { formatTZS } from '../../lib/money'
+import { TextField, SubmitButton } from '../../components/FormField'
+import { SkeletonCard } from '../../components/Skeleton'
+
+type Room = { id: string; number: string; type: string; rate: number }
+type Catalog = { name: string; enabled: boolean; rooms: Room[] }
+type Details = { full_name: string; phone: string; id_type: string; id_number: string; citizenship_iso: string; residence_iso: string; region: string; district: string; council: string; ward: string; email: string; purpose: string }
+type Receipt = { code: string; date: string; amount: number; method: string; guest: string; room: string; paid: number; balance: number }
+type StayStatus = { status: 'PENDING'|'APPROVED'|'DECLINED'|'EXPIRED'|'CHECKED_OUT'; room?: string; nights: number; booked: number; paid: number; balance: number; checkout_requested: boolean; payment_pending: boolean; receipts: Receipt[]; payment_instructions?: string|null }
+const methods = ['Cash','M-Pesa','Mixx by Yas','Airtel Money','HaloPesa','Bank transfer','Card']
+const money = (v: number) => formatTZS(Number(v)*100)
+const isCode = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v)
+function normalizePhone(value: string) {
+  const p = value.replace(/[\s()-]/g,'')
+  if (/^0[67]\d{8}$/.test(p)) return '+255'+p.slice(1)
+  if (/^255[67]\d{8}$/.test(p)) return '+'+p
+  return p
+}
+function useLocations(level: string, parent: string | null, enabled: boolean) {
+  return useQuery({ queryKey: ['guest-locations',level,parent], enabled: Boolean(enabled && supabase), retry: false, queryFn: async () => {
+    const {data,error}=await supabase!.rpc('guest_location_options',{p_parent:parent,p_level:level}); if(error) throw error; return data
+  } })
+}
+function CountrySelect({ name, label, value, onChange }: {name: string;label: string;value?: string;onChange?: (v:string)=>void}) {
+  return <label className="guest-field">{label}<select name={name} value={value} onChange={e=>onChange?.(e.target.value)} defaultValue={value===undefined?'':undefined} required><option value="">Select country</option>{countryCodeOptions.map(c=><option key={c.code} value={c.code}>{c.name}</option>)}</select></label>
+}
+function LocationSelect({label,rows,value,onChange,disabled,optional}: {label:string;rows:{id:string;name:string}[];value:string;onChange:(v:string)=>void;disabled?:boolean;optional?:boolean}) {
+  return <label className="guest-field">{label}<select value={value} onChange={e=>onChange(e.target.value)} disabled={disabled} required={!optional}><option value="">{optional?'Not specified':'Select '+label.toLowerCase()}</option>{rows.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+}
+function saveText(title: string, body: string) {
+  const url=URL.createObjectURL(new Blob([body],{type:'text/plain;charset=utf-8'}))
+  const a=document.createElement('a'); a.href=url;a.download=title;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+async function receiptPDF(lodge: string,r: Receipt) {
+  const { jsPDF } = await import('jspdf')
+  const doc=new jsPDF({unit:'mm',format:'a4'})
+  doc.setTextColor(13,61,54);doc.setFontSize(19);doc.text('PAYMENT RECEIPT',12,17)
+  doc.setFontSize(12);doc.setTextColor(25,25,25)
+  const lines=[
+    ['Lodge',lodge],['Receipt',r.code],['Issued',new Date(r.date).toLocaleString('en-GB',{timeZone:'Africa/Dar_es_Salaam'})],
+    ['Guest',r.guest||'Guest'],['Room',r.room||'—'],['Amount received',money(r.amount)],['Method',r.method],
+    ['Total paid at issuance',money(r.paid)],['Balance at issuance',money(r.balance)]
+  ];let y=29
+  for(const [title,value] of lines){doc.setFont('helvetica','bold');doc.text(title,12,y);doc.setFont('helvetica','normal');const wrapped=doc.splitTextToSize(Array.from(String(value),c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127?' ':c).join(''),122);doc.text(wrapped,12,y+6);y+=Math.max(15,wrapped.length*5+10)}
+  doc.setFontSize(9);doc.setTextColor(90,90,90);doc.text(doc.splitTextToSize('Internal payment receipt — not an official fiscal receipt. Confirmed and issued by lodge reception.',122),12,y+4)
+  doc.save('LodgeLedger-receipt-'+r.code.replace(/[^a-zA-Z0-9-]/g,'').slice(0,60)+'.pdf')
+}
+
+export function GuestSelfService() {
+  const {lodgeId=''}=useParams()
+  const [mode,setMode]=useState<'start'|'details'|'rooms'|'lookup'|'stay'>('start')
+  const [details,setDetails]=useState<Details|null>(null)
+  const [nights,setNights]=useState(1)
+  const [selected,setSelected]=useState<string>('')
+  const codeRef=useRef(crypto.randomUUID())
+  const [code,setCode]=useState('')
+  const [input,setInput]=useState('')
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  const [copied,setCopied]=useState(false)
+  const catalog=useQuery({queryKey:['guest-catalog',lodgeId,nights],enabled:Boolean(supabase&&lodgeId),retry:false,queryFn:async()=>{
+    const {data,error}=await supabase!.rpc('guest_lodge_catalog',{p_lodge:lodgeId,p_nights:nights});if(error)throw error;return data as Catalog
+  }})
+  const stay=useQuery({queryKey:['guest-stay-status',lodgeId,code],enabled:Boolean(supabase&&mode==='stay'&&code),retry:false,refetchInterval:10000,queryFn:async()=>{
+    const {data,error}=await supabase!.rpc('guest_stay_status',{p_lodge:lodgeId,p_code:code});if(error)throw error;return data as StayStatus
+  }})
+  const lodge=catalog.data?.name??'Lodge guest service'
+  function choose(next: typeof mode){setError('');setCopied(false);setMode(next)}
+  function startOver(){setCode('');setInput('');setDetails(null);setSelected('');setNights(1);codeRef.current=crypto.randomUUID();choose('start')}
+  async function requestCheckin(){
+    const room=catalog.data?.rooms.find(r=>r.id===selected)
+    if(!supabase||!details||!room||busy)return
+    setBusy(true);setError('')
+    try {
+      const {error}=await supabase.rpc('guest_submit_checkin',{p_lodge:lodgeId,p_code:codeRef.current,p_room:room.id,p_nights:nights,p_rate:room.rate,p_details:details})
+      if(error)throw error
+      setCode(codeRef.current);setDetails(null);choose('stay')
+    }catch(e){setError(getSupabaseError(e));void catalog.refetch()}finally{setBusy(false)}
+  }
+  const lodgeName=catalog.data?.name
+  return <main className="guest-flow">
+    <header className="guest-brand"><div className="brand"><span className="brand-mark">LL</span><div><b>LodgeLedger</b><em>TZ</em></div></div><ShieldCheck size={20} aria-label="Lodge guest service" /></header>
+    <section className="guest-card-shell">
+      {catalog.isPending&&supabase&&mode==='start'?<SkeletonCard lines={4}/>:<>
+      <div className="guest-intro">
+        {mode!=='start'&&<button type="button" className="guest-back" onClick={()=>mode==='rooms'?choose('details'):startOver()}><ArrowLeft size={17}/> Back</button>}
+        <span className="guest-lodge-name">{lodgeName??'Guest services'}</span>
+        <h1>{mode==='start'?'Welcome':mode==='details'?'Your details':mode==='rooms'?'Choose your room':mode==='lookup'?'Enter your guest ID':'Your guest request'}</h1>
+        <p>{mode==='start'?'Check in or manage your stay without a staff account.':mode==='details'?'Step 1 of 2 · Enter your own guest information.':mode==='rooms'?'Step 2 of 2 · Request an available room.':mode==='lookup'?'Use the private ID issued when you submitted your check-in.':'Reception will confirm your requests.'}</p>
+      </div>
+      {!supabase&&<p className="form-error" role="alert">Guest services are not configured. Please visit reception.</p>}
+      {catalog.error&&<p className="form-error" role="alert">{getSupabaseError(catalog.error)}</p>}
+      {mode==='start'&&<div className="guest-actions">
+        <button className="guest-action primary-action" disabled={!catalog.data?.enabled} onClick={()=>choose('details')}><LogIn size={23}/><span><strong>Check in</strong><small>{catalog.data?.enabled?'Enter your details and select a room':'Check-in requests are currently disabled'}</small></span><ArrowRight size={19}/></button>
+        <button className="guest-action" disabled={!supabase} onClick={()=>choose('lookup')}><LogOut size={23}/><span><strong>Checkout, payment & receipts</strong><small>Use your guest ID</small></span><ArrowRight size={19}/></button>
+      </div>}
+      {(mode==='details'||mode==='rooms')&&<div hidden={mode==='rooms'}><GuestDetailsForm initial={details} onNext={(d)=>{setDetails(d);choose('rooms')}}/></div>}
+      {mode==='rooms'&&<>
+        <label className="guest-field">Nights<input type="number" min={1} max={365} step={1} value={nights} onChange={e=>{const n=Number(e.target.value);if(Number.isInteger(n)&&n>=1&&n<=365){setNights(n);setSelected('')}}}/></label>
+        {catalog.isPending?<SkeletonCard lines={3}/>:catalog.data?.rooms.length===0?<div className="guest-notice">No suitable rooms available. Please contact reception or change your stay duration.</div>:<div className="guest-room-list">
+          {catalog.data?.rooms.map(room=><button type="button" key={room.id} className={'guest-room '+(selected===room.id?'selected':'')} onClick={()=>setSelected(room.id)} aria-pressed={selected===room.id}><BedDouble size={22}/><span><strong>Room {room.number}</strong><small>{room.type}</small></span><span className="room-price">{money(room.rate)}<small>per night</small></span></button>)}
+        </div>}
+        {selected&&catalog.data?.rooms.some(r=>r.id===selected)&&<div className="guest-total"><span>Estimated total · {nights} night{nights===1?'':'s'}</span><strong>{money(catalog.data.rooms.find(r=>r.id===selected)!.rate*nights)}</strong></div>}
+        <p className="guest-small">A room is assigned only after reception checks availability and approves your request.</p>
+        <button type="button" className="primary wide" disabled={!selected||busy||!catalog.data?.rooms.some(r=>r.id===selected)} onClick={()=>void requestCheckin()}>{busy?'Submitting…':'Complete check-in request'}</button>
+      </>}
+      {mode==='lookup'&&<form className="guest-form" onSubmit={e=>{e.preventDefault();const value=input.trim().replace(/^GUEST[- ]/i,'');if(!isCode(value)){setError('Enter the full guest ID.');return}setCode(value.toLowerCase());choose('stay')}}>
+        <TextField name="guestId" label="Guest ID" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required value={input} onChange={e=>setInput(e.target.value)} autoComplete="off" spellCheck={false}/>
+        <SubmitButton busy={false} idle="Find my stay" pending="Loading…"/>
+      </form>}
+      {mode==='stay'&&<>{stay.isPending?<SkeletonCard lines={4}/>:stay.error?<><p className="form-error">{getSupabaseError(stay.error)}</p><button className="secondary wide" onClick={()=>choose('lookup')}>Enter another guest ID</button></>:stay.data&&<>
+        <section className={'guest-status '+stay.data.status.toLowerCase()} role="status"><ClipboardCheck size={23}/><div><strong>{stay.data.status==='PENDING'?'Waiting for reception':stay.data.status==='APPROVED'?(stay.data.checkout_requested?'Checkout requested':'Check-in approved'):stay.data.status==='CHECKED_OUT'?'Checked out':stay.data.status==='EXPIRED'?'Request expired':'Request declined'}</strong><p>{stay.data.status==='PENDING'?'Show your ID to reception if needed.':stay.data.status==='DECLINED'||stay.data.status==='EXPIRED'?'Please speak to reception or start a new check-in.':stay.data.checkout_requested&&stay.data.status==='APPROVED'?'Reception will verify payment and confirm checkout.':stay.data.status==='CHECKED_OUT'?'Thank you for staying with us.':'Your room is confirmed.'}</p></div></section>
+        <div className="guest-id-box"><span>Your private guest ID</span><code>{code}</code><div className="guest-inline"><button className="secondary" onClick={()=>void navigator.clipboard.writeText(code).then(()=>setCopied(true)).catch(()=>setError('Copy the guest ID manually.'))}><Copy size={16}/>{copied?'Copied':'Copy ID'}</button><button className="secondary" onClick={()=>saveText('LodgeLedger-Guest-ID.txt',lodge+'\nGuest ID: '+code+'\nReturn to '+window.location.origin+'/guest/'+lodgeId+'\nKeep this ID private.')}><Download size={16}/>Save ID</button></div></div>
+        <GuestStayActions key={code} lodgeId={lodgeId} code={code} lodge={lodge} data={stay.data} refresh={async()=>{await stay.refetch()}}/>
+        <button className="secondary wide" onClick={()=>void stay.refetch()} disabled={stay.isFetching}><RefreshCw size={16}/> {stay.isFetching?'Refreshing…':'Refresh status'}</button>
+        <p className="guest-small">Keep this ID private. You will need it to access your stay and receipts.</p>
+      </>}</>}
+      {error&&<p className="form-error" role="alert">{error}</p>}
+      </>}
+    </section>
+    <footer className="guest-footer">Need help? Please speak to lodge reception.</footer>
+  </main>
+}
+
+function GuestDetailsForm({initial,onNext}:{initial:Details|null;onNext:(d:Details)=>void}) {
+  const [residence,setResidence]=useState(initial?.residence_iso??'TZ')
+  const [region,setRegion]=useState('');const [district,setDistrict]=useState('');const [council,setCouncil]=useState('');const [ward,setWard]=useState('')
+  const [error,setError]=useState('')
+  const tz=residence==='TZ'
+  const regions=useLocations('REGION',null,tz);const districts=useLocations('DISTRICT',region||null,tz&&Boolean(region));const councils=useLocations('COUNCIL',district||null,tz&&Boolean(district));const wards=useLocations('WARD',council||null,tz&&Boolean(council))
+  const name=(q:{data?:{id:string;name:string}[]},id:string)=>q.data?.find(v=>v.id===id)?.name??''
+  return <form className="guest-form" onSubmit={e=>{
+    e.preventDefault();const f=new FormData(e.currentTarget);const v=(key:string)=>String(f.get(key)??'').trim();const phone=normalizePhone(v('phone'))
+    if(!/^\+[1-9]\d{6,14}$/.test(phone)){setError('Enter a valid mobile number with country code.');return}
+    if(tz&&(!region||!district||!council)){setError('Select your region, district and council.');return}
+    onNext({full_name:v('full_name'),phone,id_type:v('id_type'),id_number:v('id_number'),citizenship_iso:v('citizenship_iso'),residence_iso:residence,region:tz?name(regions,region):'',district:tz?name(districts,district):'',council:tz?name(councils,council):'',ward:tz?name(wards,ward):'',email:v('email'),purpose:v('purpose')})
+  }}>
+    <TextField label="Full name" name="full_name" required maxLength={200} defaultValue={initial?.full_name} autoComplete="name"/>
+    <TextField label="Mobile number" name="phone" type="tel" required maxLength={25} placeholder="+255…" defaultValue={initial?.phone} autoComplete="tel"/>
+    <label className="guest-field">Identification type<select name="id_type" defaultValue={initial?.id_type??'NIDA'} required>{['NIDA','Passport','Voter ID','Driving License'].map(t=><option key={t}>{t}</option>)}</select></label>
+    <TextField label="ID number" name="id_number" required maxLength={100} defaultValue={initial?.id_number} autoComplete="off"/>
+    <CountrySelect name="citizenship_iso" label="Citizenship" value={undefined}/>
+    <CountrySelect name="residence_iso" label="Country of residence" value={residence} onChange={v=>{setResidence(v);setRegion('');setDistrict('');setCouncil('');setWard('')}}/>
+    {tz&&<><LocationSelect label="Region" rows={regions.data??[]} value={region} onChange={v=>{setRegion(v);setDistrict('');setCouncil('');setWard('')}} disabled={regions.isPending}/><LocationSelect label="District" rows={districts.data??[]} value={district} onChange={v=>{setDistrict(v);setCouncil('');setWard('')}} disabled={!region||districts.isPending}/><LocationSelect label="Council" rows={councils.data??[]} value={council} onChange={v=>{setCouncil(v);setWard('')}} disabled={!district||councils.isPending}/><LocationSelect label="Ward" rows={wards.data??[]} value={ward} onChange={setWard} disabled={!council||wards.isPending} optional/></>}
+    {(regions.error||districts.error||councils.error||wards.error)&&<p className="form-error">Could not load locations. Please try again or speak to reception.</p>}
+    <TextField label="Email (optional)" name="email" type="email" maxLength={254} defaultValue={initial?.email} autoComplete="email"/>
+    <TextField label="Purpose of visit (optional)" name="purpose" maxLength={200} defaultValue={initial?.purpose}/>
+    <label className="guest-consent"><input type="checkbox" required/>I confirm my information is correct and may be used by the lodge to process my stay.</label>
+    {error&&<p className="form-error" role="alert">{error}</p>}
+    <SubmitButton busy={false} idle="Continue to rooms" pending="Loading…"/>
+  </form>
+}
+
+function GuestStayActions({data,lodgeId,code,lodge,refresh}:{data:StayStatus;lodgeId:string;code:string;lodge:string;refresh:()=>Promise<void>}) {
+  const [action,setAction]=useState<'none'|'pay'|'checkout'>('none')
+  const [method,setMethod]=useState('Cash')
+  const [ref,setRef]=useState('')
+  const [amount,setAmount]=useState('')
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  const [msg,setMsg]=useState('')
+  const paymentId=useRef(crypto.randomUUID())
+  const begin=(v:'pay'|'checkout')=>{setAction(v);setAmount(String(data.balance));setError('');setMsg('')}
+  async function complete(e?:React.FormEvent){
+    e?.preventDefault();if(!supabase||busy)return
+    setBusy(true);setMsg('');setError('')
+    try {
+      if(data.balance>0&&!data.payment_pending){
+        if(!Number.isSafeInteger(Number(amount))||Number(amount)<=0||Number(amount)>data.balance)throw new Error('Enter a valid payment amount.')
+        if(method!=='Cash'&&ref.trim().length<3)throw new Error('Enter your actual transaction reference.')
+        const {error}=await supabase.rpc('guest_claim_payment',{p_lodge:lodgeId,p_code:code,p_client_request:paymentId.current,p_amount:Number(amount),p_method:method,p_reference:ref.trim()||null,p_checkout:action==='checkout'})
+        if(error)throw error
+        paymentId.current=crypto.randomUUID();setMsg('Payment details submitted. Reception must confirm receipt of funds.')
+      }else if(action==='checkout'){
+        const {error}=await supabase.rpc('guest_request_checkout',{p_lodge:lodgeId,p_code:code});if(error)throw error
+        setMsg('Checkout request sent to reception.')
+      }
+      setAction('none');setRef('');await refresh()
+    }catch(e){setError(getSupabaseError(e))}finally{setBusy(false)}
+  }
+  return <>
+    {data.status==='APPROVED'||data.status==='CHECKED_OUT'?<div className="guest-stay-summary"><div><span>Room</span><strong>{data.room}</strong></div><div><span>Total</span><strong>{money(data.booked)}</strong></div><div><span>Paid</span><strong>{money(data.paid)}</strong></div><div><span>Balance</span><strong>{money(data.balance)}</strong></div></div>:null}
+    {data.payment_pending&&<div className="guest-notice">Your payment is awaiting reception verification. A receipt is issued only after approval.</div>}
+    {data.status==='APPROVED'&&action==='none'&&<div className="guest-actions">
+      {data.balance>0&&!data.payment_pending&&<button className="guest-action" onClick={()=>begin('pay')}><Wallet size={22}/><span><strong>Confirm payment details</strong><small>Submit your completed payment to reception</small></span><ArrowRight size={17}/></button>}
+      {!data.checkout_requested&&<button className="guest-action primary-action" onClick={()=>begin('checkout')}><LogOut size={22}/><span><strong>Check out</strong><small>{data.balance>0?'Confirm your remaining payment':'Request departure approval'}</small></span><ArrowRight size={17}/></button>}
+    </div>}
+    {data.status==='APPROVED'&&action!=='none'&&<form className="guest-payment-form" onSubmit={e=>void complete(e)}>
+      <h2>{action==='checkout'?'Confirm checkout':'Confirm payment'}</h2>
+      {data.balance>0&&!data.payment_pending?<><p>Pay using your lodge's actual payment instructions, then enter the details here. This form does not transfer money.</p>{data.payment_instructions&&<div className="guest-notice" style={{whiteSpace:'pre-wrap'}}>{data.payment_instructions}</div>}
+        <TextField label="Amount paid (TZS)" type="number" min={1} max={data.balance} step={1} required value={amount} onChange={e=>setAmount(e.target.value)}/>
+        <label className="guest-field">Payment method<select value={method} onChange={e=>setMethod(e.target.value)}>{methods.map(m=><option key={m}>{m}</option>)}</select></label>
+        {method!=='Cash'&&<TextField label="Transaction reference" required minLength={3} maxLength={120} value={ref} onChange={e=>setRef(e.target.value)}/>}
+        <label className="guest-consent"><input type="checkbox" required/>I confirm I made this payment and understand reception must verify it.</label>
+      </>:<p>{data.payment_pending?'Reception will check your submitted payment before completing checkout.':'Your recorded balance is settled. Reception will approve departure.'}</p>}
+      <div className="guest-inline"><button type="button" className="secondary" disabled={busy} onClick={()=>setAction('none')}>Cancel</button><SubmitButton busy={busy} idle={action==='checkout'?(data.balance>0&&!data.payment_pending?'Send payment & checkout':'Send checkout request'):'Submit payment details'} pending="Sending…" className="primary"/></div>
+    </form>}
+    {msg&&<p className="form-success" role="status">{msg}</p>}{error&&<p className="form-error" role="alert">{error}</p>}
+    {data.receipts.length>0&&<section className="guest-receipts"><h2>Payment receipts</h2>{data.receipts.map(r=><div key={r.code} className="guest-receipt"><ReceiptText size={23}/><div><strong>{money(r.amount)}</strong><small>{r.method} · {new Date(r.date).toLocaleDateString('en-GB')}</small></div><button type="button" className="secondary" onClick={()=>void receiptPDF(lodge,r).catch(e=>setError(getSupabaseError(e)))}><Download size={17}/> PDF</button></div>)}</section>}
+    {data.status==='CHECKED_OUT'&&<p className="guest-success"><CheckCircle2 size={20}/> Checkout confirmed by reception.</p>}
+  </>
+}

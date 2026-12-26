@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BedDouble, Trash2, UserPlus, ReceiptText, WalletCards, DollarSign, ClipboardCheck } from 'lucide-react'
+import { BedDouble, Trash2, UserPlus, ReceiptText, WalletCards, DollarSign, ClipboardCheck, Printer } from 'lucide-react'
 import { Drawer } from '../../components/Drawer'
 import { TextField, SelectField, SubmitButton } from '../../components/FormField'
 import { Kpi } from '../../components/Kpi'
@@ -666,5 +666,285 @@ export function GuestRegisterPage({ lodgeId }: { lodgeId: string }) {
         </div>
       </article>
     </>
+  )
+}
+
+/* ------------------------- Payment collection ------------------------- */
+
+type CollectionSummary = {
+  total_outstanding: number; total_collected: number; unpaid: number
+  partial: number; fully_paid: number; overpaid: number
+}
+type CollectionRow = {
+  stay_id: string; room_number: string | null; primary_guest: string | null
+  booked: number; paid: number; outstanding: number; status: string
+}
+
+export function PaymentCollectionPage({ lodgeId }: { lodgeId: string }) {
+  const queryClient = useQueryClient()
+  const [collect, setCollect] = useState<CollectionRow | null>(null)
+  const [history, setHistory] = useState<CollectionRow | null>(null)
+  const [page, setPage] = useState(0)
+  const pageSize = 25
+  const collectionQuery = useQuery({
+    queryKey: ['reception-payment-collection', lodgeId, page],
+    enabled: Boolean(supabase && lodgeId),
+    queryFn: async () => {
+      if (!supabase) throw new Error('Supabase is not configured.')
+      const { data, error: e } = await supabase.rpc('get_payment_collection', { p_limit: pageSize, p_offset: page * pageSize })
+      if (e) throw e
+      return data as { summary: CollectionSummary; rows: CollectionRow[] }
+    }
+  })
+  const summary = collectionQuery.data?.summary
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['reception-payment-collection', lodgeId] })
+  return (
+    <>
+      <div className="section-heading"><div><p className="eyebrow">Authorized lodge</p><h2>Payment collection</h2></div></div>
+      {collectionQuery.error && <p className="form-error" role="alert">{getSupabaseError(collectionQuery.error)}</p>}
+      {summary && (
+        <div className="kpi-grid">
+          <Kpi label="Total outstanding" value={formatTZS(summary.total_outstanding * 100)} tone="warning" />
+          <Kpi label="Total collected" value={formatTZS(summary.total_collected * 100)} tone="positive" />
+          <Kpi label="Unpaid stays" value={String(summary.unpaid)} />
+          <Kpi label="Partial" value={String(summary.partial)} />
+          <Kpi label="Fully paid" value={String(summary.fully_paid)} />
+          <Kpi label="Overpayment exceptions" value={String(summary.overpaid)} tone="negative" />
+        </div>
+      )}
+      <article className="panel">
+        <h3>Stays with outstanding balances</h3>
+        {collectionQuery.isPending ? <SkeletonTable columns={7} /> : (collectionQuery.data?.rows ?? []).length === 0 ? (
+          <EmptyState title="Nothing to collect" description="There are no active stays with an outstanding balance." />
+        ) : (
+          <div className="table-wrap"><table>
+            <thead><tr><th>Room</th><th>Primary guest</th><th>Stay</th><th>Booked</th><th>Paid</th><th>Outstanding</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              {(collectionQuery.data?.rows ?? []).map((r) => (
+                <tr key={r.stay_id}>
+                  <td>{r.room_number ?? '—'}</td>
+                  <td>{r.primary_guest ?? 'Restricted'}</td>
+                  <td><span title={r.stay_id}>{r.stay_id.slice(0, 8)}</span></td>
+                  <td>{formatTZS(r.booked * 100)}</td>
+                  <td>{formatTZS(r.paid * 100)}</td>
+                  <td>{formatTZS(r.outstanding * 100)}</td>
+                  <td><StatusPill value={r.status} /></td>
+                  <td className="row-actions">
+                    <button type="button" className="secondary" onClick={() => setHistory(r)}>History</button>
+                    <button type="button" disabled={r.status === 'FULLY_PAID'} onClick={() => setCollect(r)}>Collect</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+        )}
+        <div className="pager">
+          <button type="button" className="secondary" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>Previous</button>
+          <span>Page {page + 1}</span>
+          <button type="button" className="secondary" disabled={(collectionQuery.data?.rows ?? []).length < pageSize} onClick={() => setPage((p) => p + 1)}>Next</button>
+        </div>
+      </article>
+      {collect && <CollectPaymentDrawer row={collect} onClose={() => setCollect(null)} onDone={async () => { setCollect(null); await refresh() }} />}
+      {history && <PaymentHistoryDrawer row={history} lodgeId={lodgeId} onClose={() => setHistory(null)} />}
+    </>
+  )
+}
+
+function CollectPaymentDrawer({ row, onClose, onDone }: {
+  row: CollectionRow; onClose: () => void; onDone: () => Promise<void>
+}) {
+  const requestId = useRef(crypto.randomUUID())
+  const receiptRequestId = useRef(crypto.randomUUID())
+  const [amount, setAmount] = useState(row.outstanding)
+  const [method, setMethod] = useState<string>('Cash')
+  const [externalRef, setExternalRef] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [receiptCode, setReceiptCode] = useState<string | null>(null)
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!supabase) { setError('Supabase is not configured.'); return }
+    setError(null)
+    if (!Number.isSafeInteger(amount) || amount <= 0) { setError('Enter a positive whole-TZS amount.'); return }
+    if (amount > row.outstanding) { setError('Amount exceeds the outstanding balance (overpayment is not permitted).'); return }
+    setBusy(true)
+    try {
+      const { data: payId, error: payErr } = await supabase.rpc('record_payment', {
+        p_stay: row.stay_id, p_amount: amount, p_method: method, p_request: requestId.current
+      })
+      if (payErr) throw payErr
+      requestId.current = crypto.randomUUID()
+      const { data: recId, error: recErr } = await supabase.rpc('create_internal_receipt', {
+        p_payment: payId as string, p_request: receiptRequestId.current
+      })
+      if (recErr) throw recErr
+      receiptRequestId.current = crypto.randomUUID()
+      setReceiptCode(recId as string)
+      await onDone()
+    } catch (e) {
+      setError(getSupabaseError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Drawer eyebrow={`Stay ${row.stay_id.slice(0, 8)} · Outstanding ${formatTZS(row.outstanding * 100)}`}
+      title="Collect payment" onClose={onClose}
+      footer={receiptCode ? <button type="button" className="primary" onClick={onClose}>Done</button> : <>
+        <button type="button" className="secondary" onClick={onClose}>Cancel</button>
+        <SubmitButton busy={busy} form="collect-form" className="primary" idle="Confirm payment" pending="Saving…" />
+      </>}>
+      {receiptCode ? (
+        <div className="receipt-issued">
+          <ReceiptText size={28} />
+          <h3>Payment recorded</h3>
+          <p>Internal receipt {receiptCode.slice(0, 8)} was issued.</p>
+          <p className="field-hint">INTERNAL RECEIPT — NOT AN OFFICIAL TRA FISCAL RECEIPT</p>
+        </div>
+      ) : (
+        <form id="collect-form" className="form-grid" onSubmit={(e) => void submit(e)}>
+          <TextField label="Stay reference" value={row.stay_id} readOnly />
+          <TextField label="Outstanding (TZS)" value={row.outstanding} readOnly />
+          <TextField type="number" min={1} step={1} label="Amount (TZS)" value={amount} onChange={(e) => setAmount(Number(e.target.value))} />
+          <SelectField label="Payment method" options={[...PAYMENT_METHODS]} value={method} onChange={(e) => setMethod(e.target.value)} />
+          <TextField label="External transaction reference (optional)" value={externalRef} onChange={(e) => setExternalRef(e.target.value)} placeholder="M-Pesa confirmation code" />
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <p className="field-hint">A manual mobile-money entry is not provider verification; the transaction verification status is recorded as manual until a webhook confirms it.</p>
+        </form>
+      )}
+    </Drawer>
+  )
+}
+
+function PaymentHistoryDrawer({ row, lodgeId, onClose }: {
+  row: CollectionRow; lodgeId: string; onClose: () => void
+}) {
+  const historyQuery = useQuery({
+    queryKey: ['payment-history', row.stay_id],
+    enabled: Boolean(supabase),
+    queryFn: async () => {
+      if (!supabase) throw new Error('Supabase is not configured.')
+      const { data, error: e } = await supabase.rpc('get_payment_history', { p_stay: row.stay_id })
+      if (e) throw e
+      return (data ?? []) as { payment_id: string; amount: number; method: string; received_at: string; receipt_id: string | null }[]
+    }
+  })
+  return (
+    <Drawer eyebrow={`Room ${row.room_number ?? '—'}`} title="Payment history" onClose={onClose}
+      footer={<button type="button" className="secondary" onClick={onClose}>Close</button>}>
+      {historyQuery.error && <p className="form-error" role="alert">{getSupabaseError(historyQuery.error)}</p>}
+      {historyQuery.isPending ? <SkeletonTable columns={4} /> : (historyQuery.data ?? []).length === 0 ? (
+        <EmptyState title="No payments" description="No payments have been recorded for this stay." />
+      ) : (
+        <div className="table-wrap"><table>
+          <thead><tr><th>Amount</th><th>Method</th><th>Received</th><th>Receipt</th></tr></thead>
+          <tbody>
+            {(historyQuery.data ?? []).map((p) => (
+              <tr key={p.payment_id}>
+                <td>{formatTZS(p.amount * 100)}</td>
+                <td>{p.method}</td>
+                <td>{new Date(p.received_at).toLocaleString()}</td>
+                <td>{p.receipt_id ? 'Issued' : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
+      )}
+      <p className="field-hint">Booked value {formatTZS(row.booked * 100)} · Paid {formatTZS(row.paid * 100)} · Outstanding {formatTZS(row.outstanding * 100)}</p>
+      {lodgeId && null}
+    </Drawer>
+  )
+}
+
+/* ------------------------------ Receipts ------------------------------ */
+
+export function ReceiptsPage({ lodgeId }: { lodgeId: string }) {
+  const [selected, setSelected] = useState<string | null>(null)
+  const listQuery = useQuery({
+    queryKey: ['reception-receipts', lodgeId],
+    enabled: Boolean(supabase && lodgeId),
+    queryFn: async () => {
+      if (!supabase) throw new Error('Supabase is not configured.')
+      const { data, error: e } = await supabase.from('receipts')
+        .select('id,lodge_id,payment_id,receipt_code,created_by,created_at,classification,guest_name_snapshot,amount_snapshot,method_snapshot')
+        .eq('lodge_id', lodgeId).order('created_at', { ascending: false }).limit(50)
+      if (e) throw e
+      return data
+    }
+  })
+  return (
+    <>
+      <div className="section-heading"><div><p className="eyebrow">Authorized lodge</p><h2>Internal receipts</h2></div></div>
+      {listQuery.error && <p className="form-error" role="alert">{getSupabaseError(listQuery.error)}</p>}
+      {listQuery.isPending ? <SkeletonTable columns={6} /> : (listQuery.data ?? []).length === 0 ? (
+        <EmptyState title="No receipts yet" description="Receipts are issued automatically when a payment is collected." />
+      ) : (
+        <article className="panel"><div className="table-wrap"><table>
+          <thead><tr><th>Receipt</th><th>Guest</th><th>Amount</th><th>Method</th><th>Issued</th><th></th></tr></thead>
+          <tbody>
+            {(listQuery.data ?? []).map((r) => (
+              <tr key={r.id}>
+                <td><span title={r.id}>{r.receipt_code}</span></td>
+                <td>{r.guest_name_snapshot ?? '—'}</td>
+                <td>{r.amount_snapshot != null ? formatTZS(Number(r.amount_snapshot) * 100) : '—'}</td>
+                <td>{r.method_snapshot ?? '—'}</td>
+                <td>{new Date(r.created_at).toLocaleString()}</td>
+                <td><button type="button" className="secondary" onClick={() => setSelected(r.id)}>View</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div></article>
+      )}
+      {selected && <ReceiptDetailDrawer receiptId={selected} onClose={() => setSelected(null)} />}
+    </>
+  )
+}
+
+type ReceiptDetail = {
+  id: string; receipt_code: string; classification: string; status: string
+  created_at: string; guest_name: string | null; room_number: string | null
+  amount: number | null; method: string | null; rate: number | null; nights: number | null
+  check_in: string | null; expected_out: string | null
+  total_paid_at_issuance: number | null; outstanding_at_issuance: number | null
+  note: string
+}
+
+function ReceiptDetailDrawer({ receiptId, onClose }: { receiptId: string; onClose: () => void }) {
+  const detailQuery = useQuery({
+    queryKey: ['receipt-detail', receiptId],
+    enabled: Boolean(supabase && receiptId),
+    queryFn: async () => {
+      if (!supabase) throw new Error('Supabase is not configured.')
+      const { data, error: e } = await supabase.rpc('get_receipt_detail', { p_receipt: receiptId })
+      if (e) throw e
+      return data as ReceiptDetail
+    }
+  })
+  const d = detailQuery.data
+  return (
+    <Drawer eyebrow="Internal receipt" title={d?.receipt_code ?? 'Receipt'} onClose={onClose}
+      footer={<>
+        <button type="button" className="secondary" onClick={() => window.print()}><Printer size={16} /> Reprint</button>
+        <button type="button" className="primary" onClick={onClose}>Close</button>
+      </>}>
+      {detailQuery.error && <p className="form-error" role="alert">{getSupabaseError(detailQuery.error)}</p>}
+      {detailQuery.isPending || !d ? <SkeletonCard lines={6} /> : (
+        <dl className="receipt-detail">
+          <div><dt>Classification</dt><dd>{d.classification}</dd></div>
+          <div><dt>Guest</dt><dd>{d.guest_name ?? '—'}</dd></div>
+          <div><dt>Room</dt><dd>{d.room_number ?? '—'}</dd></div>
+          <div><dt>Amount paid</dt><dd>{d.amount != null ? formatTZS(d.amount * 100) : '—'}</dd></div>
+          <div><dt>Method</dt><dd>{d.method ?? '—'}</dd></div>
+          <div><dt>Rate × nights</dt><dd>{d.rate != null && d.nights != null ? `${formatTZS(d.rate * 100)} × ${d.nights}` : '—'}</dd></div>
+          <div><dt>Stay</dt><dd>{d.check_in && d.expected_out ? `${new Date(d.check_in).toLocaleDateString()} → ${new Date(d.expected_out).toLocaleDateString()}` : '—'}</dd></div>
+          <div><dt>Total paid at issuance</dt><dd>{d.total_paid_at_issuance != null ? formatTZS(d.total_paid_at_issuance * 100) : '—'}</dd></div>
+          <div><dt>Outstanding at issuance</dt><dd>{d.outstanding_at_issuance != null ? formatTZS(d.outstanding_at_issuance * 100) : '—'}</dd></div>
+          <div><dt>Issued</dt><dd>{new Date(d.created_at).toLocaleString()}</dd></div>
+        </dl>
+      )}
+      <p className="warning-text">{d?.note ?? 'INTERNAL RECEIPT — NOT AN OFFICIAL TRA FISCAL RECEIPT'}</p>
+    </Drawer>
   )
 }
