@@ -5,7 +5,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getSupabaseError, fetchAuthProfile, supabase } from '../lib/supabase'
 import { useAppStore } from '../stores/appStore'
 import { AuthLayout } from '../components/AuthLayout'
-import { PasswordField, SubmitButton, TextField } from '../components/FormField'
+import { PasswordField, SubmitButton, TextField, SelectField } from '../components/FormField'
+import { normalizeGuestPhone } from '../lib/companion'
 import { EmptyState } from '../components/EmptyState'
 import { StatusPill } from '../components/StatusPill'
 import { SkeletonCard, SkeletonTable } from '../components/Skeleton'
@@ -226,7 +227,7 @@ export function OwnerStaffPage() {
     enabled: Boolean(supabase && selectedLodgeId),
     queryFn: async () => {
       if (!supabase || !selectedLodgeId) throw new Error('Choose a lodge first.')
-      const { data, error: requestError } = await supabase.rpc('owner_staff_directory', { p_lodge: selectedLodgeId })
+      const { data, error: requestError } = await supabase.rpc('owner_staff_directory_v2', { p_lodge: selectedLodgeId })
       if (requestError) throw requestError
       return data
     }
@@ -246,16 +247,32 @@ export function OwnerStaffPage() {
     setMessage(null)
     setCreatedLogin(null)
     try {
-      const { data, error: createError } = await supabase.functions.invoke('create-receptionist', {
-        body: {
-          password: String(values.get('password') ?? ''),
-          fullName: String(values.get('fullName') ?? '').trim(),
-          lodgeId: selectedLodge.id,
-          jobTitle: String(values.get('jobTitle') ?? '').trim(),
-          employeeNumber: String(values.get('employeeNumber') ?? '').trim(),
-          idempotencyKey: requestId.current
-        }
+      const phone = normalizeGuestPhone(String(values.get('phone') ?? ''))
+      if (!/^\+[1-9]\d{6,14}$/.test(phone)) throw new Error('Enter a valid mobile number with country code.')
+      const body = {
+        password: String(values.get('password') ?? ''),
+        fullName: String(values.get('fullName') ?? '').trim(),
+        lodgeId: selectedLodge.id,
+        jobTitle: String(values.get('jobTitle') ?? '').trim(),
+        employeeNumber: String(values.get('employeeNumber') ?? '').trim(),
+        phone,
+        idType: String(values.get('idType') ?? ''),
+        idNumber: String(values.get('idNumber') ?? '').trim(),
+        idempotencyKey: requestId.current
+      }
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
+      if (sessionError || !sessionData.session?.access_token) throw new Error('Your session has expired. Sign in again.')
+      const invoke = (accessToken: string) => supabase!.functions.invoke<{login: string}>('create-receptionist', {
+        body, headers: { Authorization: 'Bearer ' + accessToken }
       })
+      let result = await invoke(sessionData.session.access_token)
+      if (result.error && (result.error as { context?: Response }).context?.status === 401) {
+        // Retry only an authentication failure, using the SAME idempotency key.
+        const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession()
+        if (refreshError || !refreshed.session?.access_token) throw new Error('Your session has expired. Sign in again.')
+        result = await invoke(refreshed.session.access_token)
+      }
+      const { data, error: createError } = result
       if (createError) {
         const response = (createError as { context?: Response }).context
         const result = await response?.json().catch(() => null)
@@ -327,6 +344,9 @@ export function OwnerStaffPage() {
       <form className="form-stack" onSubmit={(event) => void createAccess(event)}>
         <div className="form-grid">
           <TextField name="fullName" label="Full name" required minLength={2} maxLength={120} autoComplete="off" />
+          <TextField name="phone" label="Mobile number" type="tel" required maxLength={25} placeholder="+255…" autoComplete="off" />
+          <SelectField name="idType" label="ID type" options={['NIDA', 'Passport', 'Voter ID', 'Driving License']} defaultValue="NIDA" required />
+          <TextField name="idNumber" label="ID number" required minLength={2} maxLength={100} autoComplete="off" />
           <PasswordField name="password" label="Initial password" required minLength={12} maxLength={72}
             autoComplete="new-password" hint="Use at least 12 characters. If you retry after an error, use the same password." />
           <TextField name="jobTitle" label="Job title" defaultValue="Receptionist" required maxLength={120} />
@@ -350,7 +370,7 @@ export function OwnerStaffPage() {
             <thead><tr><th>Person</th><th>Job title</th><th>Status</th><th>Action</th></tr></thead>
             <tbody>
               {(staffQuery.data ?? []).map((staff) => <tr key={staff.id}>
-                <td><b>{staff.full_name || 'Receptionist'}</b><small>{staff.email}</small></td>
+                <td><b>{staff.full_name || 'Receptionist'}</b><small>{staff.email}</small>{staff.phone&&<small>{staff.phone}</small>}{staff.id_type&&<small>{staff.id_type} {staff.id_reference}</small>}</td>
                 <td>{staff.job_title}</td>
                 <td><StatusPill value={staff.active ? 'ACTIVE' : 'SUSPENDED'} /></td>
                 <td><button className="secondary" type="button" disabled={busy} onClick={() => void setAccess(staff.user_id, !staff.active)}>{staff.active ? 'Suspend' : 'Restore'}</button></td>

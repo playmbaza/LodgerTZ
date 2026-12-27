@@ -230,6 +230,42 @@ describe('Multi-guest and reception-completion workflows', () => {
     await expect(database.query('select public.owner_setup_lodge($1,$2,$3,$4,$5)', ['Fake','Staff','+255712345678',ids.ward,null])).rejects.toThrow(/confirmed owner/i)
   })
 
+  it('provisions receptionist contact and private ID atomically and masks it for the owning lodge', async () => {
+    const user='30000000-0000-4000-8000-000000000077'
+    const login='reception-'+ '7'.repeat(32)+'@lodgeledger.invalid'
+    const fingerprint='b'.repeat(64)
+    const call='select public.finish_owner_receptionist_account_v2($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) as user_id'
+    const args=[ids.owner,ids.lodgeOne,login,fingerprint,'New Receptionist','Receptionist','EMP-1','+255712345678','NIDA','IDENTITY-123456']
+    await database.exec('set role authenticated')
+    try { await expect(database.query(call,args)).rejects.toThrow(/permission denied/i) } finally { await database.exec('reset role') }
+    await database.exec('set role service_role')
+    try {
+      await expect(database.query(call,[ids.receptionist,...args.slice(1)])).rejects.toThrow(/owner membership/i)
+      await expect(database.query(call,[ids.owner,ids.lodgeTwo,...args.slice(2)])).rejects.toThrow(/owner membership/i)
+      await expect(database.query(call,[...args.slice(0,7),'invalid','NIDA','IDENTITY-123456'])).rejects.toThrow(/details/i)
+      expect((await database.query(call,args)).rows).toEqual([{user_id:null}])
+    }finally{await database.exec('reset role')}
+    await database.query("insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values($1,$2,now(),jsonb_build_object('owner_receptionist_fingerprint',$3::text))",[user,login,fingerprint])
+    await database.exec('set role service_role')
+    try {
+      expect((await database.query(call,args)).rows).toEqual([{user_id:user}])
+      expect((await database.query(call,args)).rows).toEqual([{user_id:user}])
+      await expect(database.query(call,[...args.slice(0,9),'DIFFERENT-ID'])).rejects.toThrow(/different identification/i)
+    }finally{await database.exec('reset role')}
+    expect((await database.query('select phone from public.profiles where user_id=$1',[user])).rows).toEqual([{phone:'+255712345678'}])
+    expect((await database.query('select id_type,id_number from private.receptionist_identity where user_id=$1',[user])).rows).toEqual([{id_type:'NIDA',id_number:'IDENTITY-123456'}])
+    await actAs(database,ids.owner);await database.exec('set role authenticated')
+    try{
+      const rows=(await database.query<{user_id:string;phone:string;id_type:string;id_reference:string}>('select * from public.owner_staff_directory_v2($1)',[ids.lodgeOne])).rows
+      expect(rows.find(r=>r.user_id===user)).toMatchObject({phone:'+255712345678',id_type:'NIDA',id_reference:'•••• 3456'})
+      expect(JSON.stringify(rows)).not.toContain('IDENTITY-123456')
+      await expect(database.query('select * from private.receptionist_identity')).rejects.toThrow(/permission denied/i)
+      await expect(database.query('select * from public.owner_staff_directory_v2($1)',[ids.lodgeTwo])).rejects.toThrow(/owner access/i)
+    }finally{await database.exec('reset role')}
+    await actAs(database,ids.receptionist);await database.exec('set role authenticated')
+    try{await expect(database.query('select * from public.owner_staff_directory_v2($1)',[ids.lodgeOne])).rejects.toThrow(/owner access/i)}finally{await database.exec('reset role')}
+  })
+
   it('processes guest QR check-in, verified payment, receipt and checkout without a guest account', async () => {
     const code=crypto.randomUUID();const payRequest=crypto.randomUUID()
     await actAs(database,ids.owner)

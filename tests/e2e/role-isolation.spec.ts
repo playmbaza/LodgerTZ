@@ -233,3 +233,75 @@ test('reception can check in a foreign visitor and optional companion', async ({
   await expect(page.getByRole('button',{name:'Check in',exact:true})).toBeVisible()
   expect(submitted).toBe(true)
 })
+
+test('owner creates receptionist with contact and ID even after first session token expires, and selects room type',async({page})=>{
+  const lodge='10000000-0000-4000-8000-000000000001'
+  const staff='30000000-0000-4000-8000-000000000002'
+  const room='20000000-0000-4000-8000-000000000001'
+  const user={id:'30000000-0000-4000-8000-000000000001',email:'owner@example.test',aud:'authenticated',role:'authenticated',app_metadata:{provider:'email'},user_metadata:{},created_at:'2026-12-26T00:00:00Z'}
+  const expiresAt=Math.floor(Date.now()/1000)+3600
+  const jwt=(version:number)=>[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:user.id,role:'authenticated',exp:expiresAt,version})).toString('base64url'),'test-signature'].join('.')
+  const session=(version:number)=>({access_token:jwt(version),token_type:'bearer',expires_at:expiresAt,expires_in:3600,refresh_token:'test-refresh-token',user})
+  let calls=0;let refreshes=0;let requestId:string|undefined;let created=false;let savedRoom=false
+  const login='reception-example@lodgeledger.invalid'
+  await page.route('https://guest-test.supabase.co/**',async route=>{
+    const path=new URL(route.request().url()).pathname
+    if(path==='/auth/v1/user')return route.fulfill({json:user})
+    if(path==='/auth/v1/token'){
+      refreshes++
+      expect(route.request().postDataJSON()).toMatchObject({refresh_token:'test-refresh-token'})
+      return route.fulfill({json:session(2)})
+    }
+    if(path==='/rest/v1/profiles')return route.fulfill({json:{role:'LODGE_OWNER',lodge_id:lodge,account_status:'ACTIVE'}})
+    if(path==='/rest/v1/lodges')return route.fulfill({json:[{id:lodge,name:'Test Lodge',ward:'Test Ward'}]})
+    if(path==='/rest/v1/rpc/owner_staff_directory_v2')return route.fulfill({json:created?[{id:'staff-record',user_id:staff,full_name:'Test Receptionist',email:login,job_title:'Receptionist',active:true,phone:'+255712345678',id_type:'NIDA',id_reference:'•••• 3456'}]:[]})
+    if(path==='/functions/v1/create-receptionist'){
+      calls++;const body=route.request().postDataJSON()
+      expect(body).toMatchObject({fullName:'Test Receptionist',phone:'+255712345678',idType:'NIDA',idNumber:'TEST-ID-123456',lodgeId:lodge,password:'StrongExample123!',jobTitle:'Receptionist'})
+      if(calls===1){
+        requestId=body.idempotencyKey
+        expect(route.request().headers().authorization).toBe('Bearer '+jwt(1))
+        return route.fulfill({status:401,json:{error:'Session expired'}})
+      }
+      expect(body.idempotencyKey).toBe(requestId)
+      expect(route.request().headers().authorization).toBe('Bearer '+jwt(2))
+      created=true;return route.fulfill({status:201,json:{login}})
+    }
+    if(path==='/rest/v1/room_categories')return route.fulfill({json:[]})
+    if(path==='/rest/v1/rooms')return route.fulfill({json:savedRoom?[{id:room,lodge_id:lodge,number:'101',room_type:'Double',rate:30000,status:'Available',max_occupancy:2,additional_guest_charge:5000}]:[]})
+    if(path==='/rest/v1/rpc/create_room'){
+      expect(route.request().postDataJSON()).toMatchObject({p_lodge:lodge,p_number:'101',p_room_type:'Double',p_rate:30000})
+      savedRoom=true;return route.fulfill({json:room})
+    }
+    if(path==='/rest/v1/rpc/configure_room_capacity'){
+      expect(route.request().postDataJSON()).toEqual({p_room:room,p_max_occupancy:2,p_additional_guest_charge:5000})
+      return route.fulfill({json:null})
+    }
+    return route.fulfill({json:[]})
+  })
+  await page.addInitScript(value=>localStorage.setItem('sb-guest-test-auth-token',JSON.stringify(value)),session(1))
+  await page.setViewportSize({width:390,height:844})
+  await page.goto('/owner/staff')
+  await page.getByLabel('Full name',{exact:true}).fill('Test Receptionist')
+  await page.getByLabel('Mobile number',{exact:true}).fill('0712345678')
+  await page.getByLabel('ID type',{exact:true}).selectOption('NIDA')
+  await page.getByLabel('ID number',{exact:true}).fill('TEST-ID-123456')
+  await page.getByLabel('Initial password').fill('StrongExample123!')
+  await page.getByRole('button',{name:'Create access'}).click()
+  await expect(page.getByText('Receptionist login ID:')).toBeVisible()
+  await expect(page.getByText('+255712345678',{exact:true})).toBeVisible()
+  await expect(page.getByText('NIDA •••• 3456',{exact:true})).toBeVisible()
+  expect(calls).toBe(2);expect(refreshes).toBe(1)
+  await page.goto('/owner/rooms')
+  const types=page.getByRole('combobox',{name:'Room type',exact:true})
+  await expect(types).toBeEnabled()
+  await types.selectOption('Double')
+  await page.getByLabel('Room number').fill('101')
+  await page.getByLabel('Nightly rate (TZS)').fill('30000')
+  await page.getByLabel('Maximum guests').fill('2')
+  await page.getByLabel('Extra guest charge (TZS)').fill('5000')
+  await page.getByRole('button',{name:'Add room',exact:true}).click()
+  await expect(page.getByText('Room saved.')).toBeVisible()
+  await expect(page.getByRole('cell',{name:'Double',exact:true})).toBeVisible()
+  expect(savedRoom).toBe(true)
+})

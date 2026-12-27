@@ -4,12 +4,13 @@ import { supabase, getSupabaseError } from '../../lib/supabase'
 import { formatTZS } from '../../lib/money'
 import { Kpi } from '../../components/Kpi'
 import { StatusPill } from '../../components/StatusPill'
-import { TextField, SubmitButton } from '../../components/FormField'
+import { TextField, SelectField, SubmitButton } from '../../components/FormField'
 import { EmptyState } from '../../components/EmptyState'
 import { SkeletonCard, SkeletonTable } from '../../components/Skeleton'
 import type { Database } from '../../types/database'
 
 type Room = Database['public']['Tables']['rooms']['Row']
+const STANDARD_ROOM_TYPES = ['Standard', 'Single', 'Double', 'Twin', 'Triple', 'Deluxe', 'Executive', 'Family', 'Suite', 'Dormitory']
 const money = (value: number) => formatTZS(value * 100)
 const requireClient = () => { if (!supabase) throw new Error('Supabase is not configured.'); return supabase }
 
@@ -73,6 +74,15 @@ function RoomManager({ lodgeId }: { lodgeId: string }) {
     if (error) throw error
     return data
   } })
+  const categories = useQuery({ queryKey: ['owner-room-categories', lodgeId], queryFn: async () => {
+    const { data, error } = await requireClient().from('room_categories').select('name').eq('lodge_id', lodgeId).eq('active', true).order('name')
+    if (error) throw error
+    return data
+  } })
+  const configured = (categories.data ?? []).map(category => category.name)
+  const typeOptions = configured.length ? configured : [...new Set([...STANDARD_ROOM_TYPES, ...(rooms.data ?? []).map(room => room.room_type)])]
+  const inactiveType = Boolean(editing && !typeOptions.includes(editing.room_type))
+  const defaultType = editing ? (inactiveType ? '' : editing.room_type) : typeOptions.includes('Standard') ? 'Standard' : typeOptions[0]
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const form = event.currentTarget
@@ -82,7 +92,7 @@ function RoomManager({ lodgeId }: { lodgeId: string }) {
     const rate = Number(values.get('rate'))
     const capacity = Number(values.get('capacity'))
     const extra = Number(values.get('extra'))
-    if (!number || !type || !Number.isSafeInteger(rate) || rate <= 0 || !Number.isInteger(capacity) || capacity < 1 || capacity > 20 || !Number.isSafeInteger(extra) || extra < 0) { setError('Enter valid room details and whole-number amounts.'); return }
+    if (categories.isPending || categories.isError || !number || !typeOptions.includes(type) || !Number.isSafeInteger(rate) || rate <= 0 || !Number.isInteger(capacity) || capacity < 1 || capacity > 20 || !Number.isSafeInteger(extra) || extra < 0) { setError('Enter valid room details and whole-number amounts.'); return }
     setBusy(true); setError(''); setMessage('')
     try {
       let id = editing?.id
@@ -104,12 +114,12 @@ function RoomManager({ lodgeId }: { lodgeId: string }) {
   return <><article className="panel"><h2>{editing ? 'Edit room ' + editing.number : 'Add room'}</h2>
     <form key={editing?.id ?? 'new'} className="form-stack" onSubmit={save}><div className="form-grid">
       <TextField name="number" label="Room number" defaultValue={editing?.number} required maxLength={20} />
-      <TextField name="type" label="Room type" defaultValue={editing?.room_type ?? 'Standard'} required maxLength={80} />
+      <SelectField key={typeOptions.join('|')} name="type" label="Room type" options={inactiveType ? ['', ...typeOptions] : typeOptions} defaultValue={defaultType} hint={inactiveType ? 'Choose an active room category.' : undefined} disabled={categories.isPending || categories.isError} required />
       <TextField name="rate" label="Nightly rate (TZS)" type="number" min={1} step={1} defaultValue={editing?.rate} required />
       <TextField name="capacity" label="Maximum guests" type="number" min={1} max={20} defaultValue={editing?.max_occupancy ?? 1} required />
       <TextField name="extra" label="Extra guest charge (TZS)" type="number" min={0} step={1} defaultValue={editing?.additional_guest_charge ?? 0} required />
-    </div>{error && <p className="form-error" role="alert">{error}</p>}{message && <p className="form-success" role="status">{message}</p>}
-    <div><SubmitButton busy={busy} idle={editing ? 'Save changes' : 'Add room'} pending="Saving…" className="primary" /> {editing && <button type="button" className="secondary" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>}</div></form></article>
+    </div>{categories.isError && <p className="form-error" role="alert">Could not load room types. <button type="button" className="link-button" onClick={()=>void categories.refetch()}>Retry</button></p>}{error && <p className="form-error" role="alert">{error}</p>}{message && <p className="form-success" role="status">{message}</p>}
+    <div><SubmitButton busy={busy} disabled={categories.isPending || categories.isError} idle={editing ? 'Save changes' : 'Add room'} pending="Saving…" className="primary" /> {editing && <button type="button" className="secondary" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>}</div></form></article>
     <article className="panel"><h2>Rooms</h2>{rooms.error ? <p className="form-error">{getSupabaseError(rooms.error)}</p> : rooms.isPending ? <SkeletonTable columns={5} /> : !rooms.data?.length ? <EmptyState title="No rooms yet" /> : <div className="table-wrap"><table><thead><tr><th>Room</th><th>Type</th><th>Rate</th><th>Capacity</th><th>Status</th><th></th></tr></thead><tbody>{rooms.data.map(room => <tr key={room.id}><td>{room.number}</td><td>{room.room_type}</td><td>{money(room.rate)}</td><td>{room.max_occupancy}</td><td><StatusPill value={room.status} /></td><td><button className="secondary" disabled={busy} onClick={() => { setEditing(room); setError(''); setMessage('') }}>Edit</button></td></tr>)}</tbody></table></div>}</article></>
 }
 
