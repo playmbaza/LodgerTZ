@@ -242,8 +242,8 @@ test('owner creates receptionist with contact and ID even after first session to
   const expiresAt=Math.floor(Date.now()/1000)+3600
   const jwt=(version:number)=>[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:user.id,role:'authenticated',exp:expiresAt,version})).toString('base64url'),'test-signature'].join('.')
   const session=(version:number)=>({access_token:jwt(version),token_type:'bearer',expires_at:expiresAt,expires_in:3600,refresh_token:'test-refresh-token',user})
-  let calls=0;let refreshes=0;let requestId:string|undefined;let created=false;let savedRoom=false
-  const login='reception-example@lodgeledger.invalid'
+  let calls=0;let refreshes=0;let requestId:string|undefined;let created=false;let savedRoom=false;let active=true
+  const login='reception-a1b2c3d4e5f64789aabbccddeeff0011@lodgeledger.invalid'
   await page.route('https://guest-test.supabase.co/**',async route=>{
     const path=new URL(route.request().url()).pathname
     if(path==='/auth/v1/user')return route.fulfill({json:user})
@@ -254,7 +254,12 @@ test('owner creates receptionist with contact and ID even after first session to
     }
     if(path==='/rest/v1/profiles')return route.fulfill({json:{role:'LODGE_OWNER',lodge_id:lodge,account_status:'ACTIVE'}})
     if(path==='/rest/v1/lodges')return route.fulfill({json:[{id:lodge,name:'Test Lodge',ward:'Test Ward'}]})
-    if(path==='/rest/v1/rpc/owner_staff_directory_v2')return route.fulfill({json:created?[{id:'staff-record',user_id:staff,full_name:'Test Receptionist',email:login,job_title:'Receptionist',active:true,phone:'+255712345678',id_type:'NIDA',id_reference:'•••• 3456'}]:[]})
+    if(path==='/rest/v1/rpc/owner_staff_directory_v2')return route.fulfill({json:created?[{id:'staff-record',user_id:staff,full_name:'Test Receptionist',email:login,job_title:'Receptionist',active,phone:'+255712345678',id_type:'NIDA',id_reference:'•••• 3456'}]:[]})
+    if(path==='/rest/v1/rpc/owner_set_staff_access'){
+      const body=route.request().postDataJSON()
+      expect(body).toMatchObject({p_lodge:lodge,p_user:staff,p_reason:'Access test'})
+      active=body.p_active;return route.fulfill({json:null})
+    }
     if(path==='/functions/v1/create-receptionist'){
       calls++;const body=route.request().postDataJSON()
       expect(body).toMatchObject({fullName:'Test Receptionist',phone:'+255712345678',idType:'NIDA',idNumber:'TEST-ID-123456',lodgeId:lodge,password:'StrongExample123!',jobTitle:'Receptionist'})
@@ -288,10 +293,46 @@ test('owner creates receptionist with contact and ID even after first session to
   await page.getByLabel('ID number',{exact:true}).fill('TEST-ID-123456')
   await page.getByLabel('Initial password').fill('StrongExample123!')
   await page.getByRole('button',{name:'Create access'}).click()
-  await expect(page.getByText('Receptionist login ID:')).toBeVisible()
-  await expect(page.getByText('+255712345678',{exact:true})).toBeVisible()
-  await expect(page.getByText('NIDA •••• 3456',{exact:true})).toBeVisible()
+  const success=page.getByRole('region',{name:'Receptionist created'})
+  const staffCard=page.getByRole('article',{name:'Test Receptionist'})
+  await expect(success).toBeVisible()
+  await expect(success.getByText(login,{exact:true})).toBeVisible()
+  await expect(success.getByText('Active',{exact:true})).toBeVisible()
+  await expect(staffCard.getByText('Active',{exact:true})).toBeVisible()
+  await expect(staffCard.getByText('+255712345678',{exact:true})).toBeVisible()
+  await expect(staffCard.getByText('NIDA •••• 3456',{exact:true})).toBeVisible()
+  await expect(page.getByLabel('Full name',{exact:true})).toHaveCount(0)
+  for(const width of [320,390,768,1280]){
+    await page.setViewportSize({width,height:844})
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    for(const section of [success,staffCard]){
+      await expect.poll(()=>section.evaluate(el=>{
+        const code=el.querySelector('.staff-login-value')!
+        return code.scrollWidth<=code.clientWidth && code.getBoundingClientRect().right<=el.getBoundingClientRect().right
+      })).toBe(true)
+    }
+  }
+  await page.setViewportSize({width:390,height:844})
+  await page.context().grantPermissions(['clipboard-read','clipboard-write'])
+  await success.getByRole('button',{name:'Copy login ID'}).click()
+  await expect(success.getByRole('button',{name:'Copied'})).toBeVisible()
+  expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(login)
+  await page.screenshot({path:'test-results/receptionist-created-mobile.png',fullPage:true})
   expect(calls).toBe(2);expect(refreshes).toBe(1)
+  await success.getByRole('button',{name:'Add another receptionist'}).click()
+  await expect(page.getByLabel('Full name',{exact:true})).toBeEmpty()
+  await expect(success).toHaveCount(0)
+  await page.reload()
+  await expect(staffCard.getByText('Active',{exact:true})).toBeVisible()
+  await staffCard.getByRole('button',{name:'Copy login ID'}).click()
+  await expect(staffCard.getByRole('button',{name:'Copied'})).toBeVisible()
+  expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(login)
+  await page.getByLabel('Reason for access changes').fill('Access test')
+  await staffCard.getByRole('button',{name:'Suspend access'}).click()
+  await expect(staffCard.getByText('Suspended',{exact:true})).toBeVisible()
+  await page.getByLabel('Reason for access changes').fill('Access test')
+  await staffCard.getByRole('button',{name:'Restore access'}).click()
+  await expect(staffCard.getByText('Active',{exact:true})).toBeVisible()
   await page.goto('/owner/rooms')
   const types=page.getByRole('combobox',{name:'Room type',exact:true})
   await expect(types).toBeEnabled()

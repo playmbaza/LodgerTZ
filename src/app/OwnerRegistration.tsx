@@ -9,7 +9,8 @@ import { PasswordField, SubmitButton, TextField, SelectField } from '../componen
 import { normalizeGuestPhone } from '../lib/companion'
 import { EmptyState } from '../components/EmptyState'
 import { StatusPill } from '../components/StatusPill'
-import { SkeletonCard, SkeletonTable } from '../components/Skeleton'
+import { SkeletonCard } from '../components/Skeleton'
+import { Check, CheckCircle2, Copy, Plus } from 'lucide-react'
 
 const passwordPattern = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/
 
@@ -197,6 +198,29 @@ export function OwnerOnboardingPage() {
   </AuthLayout>
 }
 
+function ReceptionistLogin({ login }: { login: string }) {
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(login)
+      setCopyStatus('copied')
+    } catch {
+      setCopyStatus('failed')
+    }
+  }
+  return <div className="staff-login">
+    <span className="staff-login-label">Login ID</span>
+    <code className="staff-login-value">{login}</code>
+    <button className="secondary staff-copy" type="button" onClick={() => void copy()}>
+      {copyStatus === 'copied' ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+      {copyStatus === 'copied' ? 'Copied' : 'Copy login ID'}
+    </button>
+    <span className={copyStatus === 'failed' ? 'field-error' : 'sr-only'} role="status">
+      {copyStatus === 'copied' ? 'Login ID copied.' : copyStatus === 'failed' ? 'Select the login ID to copy it manually.' : ''}
+    </span>
+  </div>
+}
+
 export function OwnerStaffPage() {
   const activeLodgeId = useAppStore((state) => state.lodgeId)
   const queryClient = useQueryClient()
@@ -205,7 +229,8 @@ export function OwnerStaffPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
-  const [createdLogin, setCreatedLogin] = useState<string | null>(null)
+  const [createdAccount, setCreatedAccount] = useState<{ login: string; name: string; lodgeId: string } | null>(null)
+  const successHeading = useRef<HTMLHeadingElement>(null)
   const [staffReason, setStaffReason] = useState('')
 
   const lodgesQuery = useQuery({
@@ -233,6 +258,12 @@ export function OwnerStaffPage() {
     }
   })
 
+  const visibleCreated = createdAccount?.lodgeId === selectedLodgeId ? createdAccount : null
+  const createdStaff = (staffQuery.data ?? []).find((staff) => staff.email === visibleCreated?.login)
+  useEffect(() => {
+    if (visibleCreated) successHeading.current?.focus()
+  }, [visibleCreated])
+
   const createAccess = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (busy) return
@@ -245,7 +276,7 @@ export function OwnerStaffPage() {
     setBusy(true)
     setError(null)
     setMessage(null)
-    setCreatedLogin(null)
+    setCreatedAccount(null)
     try {
       const phone = normalizeGuestPhone(String(values.get('phone') ?? ''))
       if (!/^\+[1-9]\d{6,14}$/.test(phone)) throw new Error('Enter a valid mobile number with country code.')
@@ -281,7 +312,7 @@ export function OwnerStaffPage() {
       if (typeof data?.login !== 'string') throw new Error('Account setup did not return a sign-in ID. Retry with the same details.')
       requestId.current = crypto.randomUUID()
       form.reset()
-      setCreatedLogin(data.login)
+      setCreatedAccount({ login: data.login, name: body.fullName, lodgeId: selectedLodge.id })
       await queryClient.invalidateQueries({ queryKey: ['owner-staff', selectedLodgeId] })
     } catch (requestError) {
       setError(getSupabaseError(requestError))
@@ -323,9 +354,16 @@ export function OwnerStaffPage() {
     return <EmptyState title="No lodges yet" description="Set up your lodge before creating reception accounts." />
   }
 
-  return <>
+  return <div className="receptionists-page">
     {lodges.length > 1 && <label className="lodge-picker">Lodge
-      <select value={selectedLodgeId ?? ''} onChange={(event) => setChosenLodge(event.target.value)}>
+      <select value={selectedLodgeId ?? ''} disabled={busy} onChange={(event) => {
+        setChosenLodge(event.target.value)
+        setCreatedAccount(null)
+        setStaffReason('')
+        setError(null)
+        setMessage(null)
+        requestId.current = crypto.randomUUID()
+      }}>
         {lodges.map((lodge) => <option key={lodge.id} value={lodge.id}>{lodge.name}{lodge.ward ? ` · ${lodge.ward}` : ''}</option>)}
       </select>
     </label>}
@@ -333,15 +371,22 @@ export function OwnerStaffPage() {
     {error && <p className="form-error" role="alert">{error}</p>}
     {message && <p className="form-success" role="status">{message}</p>}
 
-    {createdLogin && <div className="panel" role="status">
-      <p>Receptionist login ID:</p>
-      <p><strong>{createdLogin}</strong></p>
-      <p>Share the login ID and password privately.</p>
-    </div>}
-
-    <section className="panel">
+    {visibleCreated ? <section className="panel staff-created" aria-labelledby="staff-created-title">
+      <div className="staff-created-summary">
+        <CheckCircle2 size={26} aria-hidden="true" />
+        <div>
+          <h2 id="staff-created-title" ref={successHeading} tabIndex={-1}>Receptionist created</h2>
+          <p>{visibleCreated.name}</p>
+          <p className="muted-text">{selectedLodge?.name}</p>
+        </div>
+        {createdStaff && <StatusPill value={createdStaff.active ? 'ACTIVE' : 'SUSPENDED'} />}
+      </div>
+      <ReceptionistLogin key={visibleCreated.login} login={visibleCreated.login} />
+      <p className="muted-text">Share the login ID and password privately.</p>
+      <button type="button" className="primary staff-add-another" disabled={busy} onClick={() => setCreatedAccount(null)}><Plus size={18} aria-hidden="true" /> Add another receptionist</button>
+    </section> : <section className="panel staff-create-form">
       <h2 className="panel-title">Create receptionist access{selectedLodge ? ` for ${selectedLodge.name}` : ''}</h2>
-      <form className="form-stack" onSubmit={(event) => void createAccess(event)}>
+      <form key={selectedLodgeId} className="form-stack" onSubmit={(event) => void createAccess(event)}>
         <div className="form-grid">
           <TextField name="fullName" label="Full name" required minLength={2} maxLength={120} autoComplete="off" />
           <TextField name="phone" label="Mobile number" type="tel" required maxLength={25} placeholder="+255…" autoComplete="off" />
@@ -352,31 +397,36 @@ export function OwnerStaffPage() {
           <TextField name="jobTitle" label="Job title" defaultValue="Receptionist" required maxLength={120} />
           <TextField name="employeeNumber" label="Employee number (optional)" maxLength={80} />
         </div>
-        <div><SubmitButton busy={busy} disabled={!selectedLodge} className="primary" idle="Create access" pending="Creating…" /></div>
+        <div><SubmitButton busy={busy} disabled={!selectedLodge} className="primary staff-create-button" idle="Create access" pending="Creating…" /></div>
       </form>
-    </section>
+    </section>}
 
-    <section className="panel">
-      <h2 className="panel-title">Receptionists{selectedLodge ? ` at ${selectedLodge.name}` : ''}</h2>
-      <div className="users-toolbar">
-        <TextField label="Reason for access changes" value={staffReason} onChange={(event) => setStaffReason(event.target.value)} placeholder="e.g. Left the lodge" />
-      </div>
-      {staffQuery.error && <p className="form-error" role="alert">{getSupabaseError(staffQuery.error)}</p>}
-      {staffQuery.isPending
-        ? <SkeletonTable columns={4} />
-        : (staffQuery.data ?? []).length === 0
-          ? <EmptyState title="No receptionists yet" />
-          : <div className="table-wrap"><table>
-            <thead><tr><th>Person</th><th>Job title</th><th>Status</th><th>Action</th></tr></thead>
-            <tbody>
-              {(staffQuery.data ?? []).map((staff) => <tr key={staff.id}>
-                <td><b>{staff.full_name || 'Receptionist'}</b><small>{staff.email}</small>{staff.phone&&<small>{staff.phone}</small>}{staff.id_type&&<small>{staff.id_type} {staff.id_reference}</small>}</td>
-                <td>{staff.job_title}</td>
-                <td><StatusPill value={staff.active ? 'ACTIVE' : 'SUSPENDED'} /></td>
-                <td><button className="secondary" type="button" disabled={busy} onClick={() => void setAccess(staff.user_id, !staff.active)}>{staff.active ? 'Suspend' : 'Restore'}</button></td>
-              </tr>)}
-            </tbody>
-          </table></div>}
+    <section className="panel staff-directory" aria-labelledby="staff-directory-title">
+      <h2 className="panel-title" id="staff-directory-title">Receptionists{selectedLodge ? ` at ${selectedLodge.name}` : ''}</h2>
+      {staffQuery.error ? <div className="staff-directory-error"><p className="form-error" role="alert">{getSupabaseError(staffQuery.error)}</p><button className="secondary" type="button" onClick={() => void staffQuery.refetch()}>Retry</button></div>
+        : staffQuery.isPending
+          ? <SkeletonCard lines={3} />
+          : (staffQuery.data ?? []).length === 0
+            ? <EmptyState title="No receptionists yet" />
+            : <>
+              <div className="staff-access-reason">
+                <TextField label="Reason for access changes" value={staffReason} onChange={(event) => setStaffReason(event.target.value)} placeholder="e.g. Left the lodge" />
+              </div>
+              <div className="staff-list">
+                {(staffQuery.data ?? []).map((staff) => <article className="staff-card" key={staff.id} aria-label={staff.full_name || 'Receptionist'}>
+                  <div className="staff-card-header">
+                    <div className="staff-card-name"><h3>{staff.full_name || 'Receptionist'}</h3><p>{staff.job_title}</p></div>
+                    <StatusPill value={staff.active ? 'ACTIVE' : 'SUSPENDED'} />
+                  </div>
+                  {(staff.phone || staff.id_type) && <dl className="staff-details">
+                    {staff.phone && <div><dt>Mobile</dt><dd>{staff.phone}</dd></div>}
+                    {staff.id_type && <div><dt>ID</dt><dd>{staff.id_type} {staff.id_reference}</dd></div>}
+                  </dl>}
+                  {staff.email && <ReceptionistLogin key={staff.email} login={staff.email} />}
+                  <button className="secondary staff-access-button" type="button" disabled={busy} onClick={() => void setAccess(staff.user_id, !staff.active)}>{staff.active ? 'Suspend access' : 'Restore access'}</button>
+                </article>)}
+              </div>
+            </>}
     </section>
-  </>
+  </div>
 }
