@@ -22,7 +22,7 @@ function useLocationOptions(level: typeof levels[number], parent: string | null,
       try {
         const { data, error } = await supabase.rpc('guest_location_options', {
           p_parent: parent, p_level: level.toUpperCase()
-        }).abortSignal(controller.signal)
+        }).retry(false).abortSignal(controller.signal)
         if (error) throw error
         return data ?? []
       } finally {

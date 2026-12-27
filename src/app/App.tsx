@@ -264,7 +264,10 @@ function AuthSync() {
         if (active) {
           const previous = activeProfile.current
           if (!previous || previous.userId !== session.user.id || previous.role !== profile.role || previous.lodgeId !== profile.lodgeId) {
-            queryClient.clear()
+            // Public location options contain no account data. Preserve an in-flight
+            // onboarding request while still removing all private queries and mutations.
+            queryClient.removeQueries({ predicate: query => query.queryKey[0] !== 'owner-setup-location' })
+            queryClient.getMutationCache().clear()
           }
           activeProfile.current = { userId: session.user.id, ...profile }
           setAuthenticatedProfile(profile)
