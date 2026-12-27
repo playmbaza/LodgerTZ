@@ -584,3 +584,8 @@ code{font-family:var(--font-mono);font-size:12px;color:var(--text-muted)}
 .workspace-login-id{font-size:12px;font-variant-numeric:tabular-nums;min-height:40px}
 .owner-lodge-list{display:grid;gap:10px}
 .owner-lodge-item{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between;padding:12px;border:1px solid var(--border);border-radius:var(--radius-md)}
+
+/* A single compact language selector, accessible before and after login. */
+.language-brand { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.language-switch { min-width:40px; min-height:40px; font-size:.8rem; font-weight:700; padding:6px 10px; }
+.guest-brand { display:flex; align-items:center; justify-content:space-between; gap:12px; }

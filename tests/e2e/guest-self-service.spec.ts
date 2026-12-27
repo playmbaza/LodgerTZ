@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+test.beforeEach(async ({page})=>{await page.addInitScript(()=>localStorage.setItem('ll-language','en'))})
 import { stat } from 'node:fs/promises'
 import QRCode from 'qrcode'
 

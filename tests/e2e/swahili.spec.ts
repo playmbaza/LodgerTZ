@@ -1,0 +1,16 @@
+import { test,expect } from '@playwright/test'
+test('Swahili is the default on public pages and the selected language is persisted',async({page})=>{
+  await page.goto('/')
+  await expect(page.getByRole('heading',{name:'Karibu LodgeLedger'})).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('lang','sw')
+  await page.getByRole('link',{name:/Toka \/ Lipa/}).click()
+  await expect(page.getByLabel('ID ya mgeni')).toBeVisible()
+  await expect(page.getByLabel('Msimbo wa siri')).toBeVisible()
+  await page.getByRole('button',{name:'Badili lugha'}).click()
+  await expect(page.getByLabel('Guest ID',{exact:true})).toBeVisible()
+  await page.goto('/login')
+  await expect(page.getByRole('heading',{name:'Sign in'})).toBeVisible()
+  await page.getByRole('button',{name:'Change language'}).click()
+  await expect(page.getByRole('heading',{name:'Ingia'})).toBeVisible()
+  await expect(page.getByLabel('Nenosiri',{exact:true})).toBeVisible()
+})

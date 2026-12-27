@@ -1,3 +1,4 @@
+import { tr, useUiLanguage, uiError } from "../../lib/i18n"
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Camera, ImagePlus, ScanLine } from 'lucide-react'
@@ -13,6 +14,7 @@ const cameraMessage = (error: unknown) => {
 }
 
 export function GuestQRScanner() {
+  useUiLanguage()
   const navigate = useNavigate()
   const videoRef = useRef<HTMLVideoElement>(null)
   const mounted = useRef(false)
@@ -148,20 +150,20 @@ export function GuestQRScanner() {
 
   return <div className="guest-qr-scanner">
     <div className={'guest-camera-preview ' + (status !== 'scanning' ? 'camera-inactive' : '')}>
-      <video ref={videoRef} autoPlay playsInline muted aria-label="Lodge QR camera preview" />
+      <video ref={videoRef} autoPlay playsInline muted aria-label={tr("Lodge QR camera preview")} />
       {status === 'scanning' ? <div className="guest-camera-target" aria-hidden="true"><ScanLine size={30}/></div> :
-        <div className="guest-camera-placeholder"><Camera size={36}/><span>{status === 'requesting' ? 'Opening camera…' : 'Camera unavailable'}</span></div>}
+        <div className="guest-camera-placeholder"><Camera size={36}/><span>{status === 'requesting' ? tr("Opening camera…") : tr("Camera unavailable")}</span></div>}
     </div>
-    {status === 'scanning' && <p className="guest-small scanner-status" role="status">Point at the lodge QR code.</p>}
-    {cameraError && <p className="guest-notice" role="status">{cameraError}</p>}
+    {status === 'scanning' && <p className="guest-small scanner-status" role="status">{tr("Point at the lodge QR code.")}</p>}
+    {cameraError && <p className="guest-notice" role="status">{uiError(cameraError)}</p>}
     {scanError && <p className="form-error" role="alert">{scanError}</p>}
-    {status === 'unavailable' && <button type="button" className="primary wide" onClick={() => setAttempt(n => n + 1)}><Camera size={18}/> Open camera</button>}
-    <input ref={fileInput} type="file" accept="image/*" capture="environment" aria-label="Scan QR photo" className="guest-qr-file" onChange={event => {
+    {status === 'unavailable' && <button type="button" className="primary wide" onClick={() => setAttempt(n => n + 1)}><Camera size={18}/>{" " + tr("Open camera")}</button>}
+    <input ref={fileInput} type="file" accept="image/*" capture="environment" aria-label={tr("Scan QR photo")} className="guest-qr-file" onChange={event => {
       const file = event.target.files?.[0]
       event.target.value = ''
       if (file) void scanPhoto(file)
     }}/>
-    <button type="button" className="secondary wide" disabled={photoBusy} onClick={() => fileInput.current?.click()}><ImagePlus size={18}/>{photoBusy ? 'Reading QR…' : 'Scan QR photo'}</button>
-    {status !== 'scanning' && <p className="guest-small">You can also scan the lodge QR with your phone’s camera app.</p>}
+    <button type="button" className="secondary wide" disabled={photoBusy} onClick={() => fileInput.current?.click()}><ImagePlus size={18}/>{photoBusy ? tr("Reading QR…") : tr("Scan QR photo")}</button>
+    {status !== 'scanning' && <p className="guest-small">{tr("You can also scan the lodge QR with your phone’s camera app.")}</p>}
   </div>
 }

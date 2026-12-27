@@ -1,3 +1,4 @@
+import { tr, useUiLanguage, uiError } from "../../lib/i18n"
 import { useState, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase, getSupabaseError } from '../../lib/supabase'
@@ -15,6 +16,7 @@ const money = (value: number) => formatTZS(value * 100)
 const requireClient = () => { if (!supabase) throw new Error('Supabase is not configured.'); return supabase }
 
 export function OwnerWorkspace({ lodgeId, page }: { lodgeId: string; page: string }) {
+  useUiLanguage()
   if (page === 'rooms') return <RoomManager lodgeId={lodgeId} />
   if (page === 'settings') return <LodgeSettings lodgeId={lodgeId} />
   if (page === 'guest-ledger') return <OwnerLedger lodgeId={lodgeId} />
@@ -22,6 +24,7 @@ export function OwnerWorkspace({ lodgeId, page }: { lodgeId: string; page: strin
 }
 
 function OwnerOverview({ lodgeId, reports }: { lodgeId: string; reports: boolean }) {
+  useUiLanguage()
   const dashboard = useQuery({
     queryKey: ['owner-overview', lodgeId],
     queryFn: async () => {
@@ -48,21 +51,22 @@ function OwnerOverview({ lodgeId, reports }: { lodgeId: string; reports: boolean
       return data
     }
   })
-  if (dashboard.error) return <p role="alert" className="form-error">{getSupabaseError(dashboard.error)}</p>
+  if (dashboard.error) return <p role="alert" className="form-error">{uiError(getSupabaseError(dashboard.error))}</p>
   if (dashboard.isPending) return <SkeletonCard lines={5} />
   const row = dashboard.data
-  if (!row) return <EmptyState title="No lodge data" />
+  if (!row) return <EmptyState title={tr("No lodge data")} />
   return <>
-    <div className="section-heading"><h2>{row.lodge_name}</h2><span className="muted-text">Current month</span></div>
-    <div className="kpi-grid"><Kpi label="Booked turnover" value={money(Number(row.booked_turnover))} /><Kpi label="Payments collected" value={money(Number(row.cash_collected))} /><Kpi label="Occupied rooms" value={String(row.occupied) + ' / ' + String(row.rooms)} /><Kpi label="Guest nights" value={String(row.booked_nights)} /></div>
+    <div className="section-heading"><h2>{row.lodge_name}</h2><span className="muted-text">{tr("Current month")}</span></div>
+    <div className="kpi-grid"><Kpi label={tr("Booked turnover")} value={money(Number(row.booked_turnover))} /><Kpi label={tr("Payments collected")} value={money(Number(row.cash_collected))} /><Kpi label={tr("Occupied rooms")} value={String(row.occupied) + ' / ' + String(row.rooms)} /><Kpi label={tr("Guest nights")} value={String(row.booked_nights)} /></div>
     {reports && <>
-      <article className="panel"><h2>Monthly summaries</h2>{summaries.error ? <p className="form-error">{getSupabaseError(summaries.error)}</p> : summaries.isPending ? <SkeletonTable columns={4} /> : !summaries.data?.length ? <EmptyState title="No monthly summaries yet" description="Generated monthly." /> : <div className="table-wrap"><table><thead><tr><th>Month</th><th>Booked</th><th>Collected</th><th>Expenses</th></tr></thead><tbody>{summaries.data.map(r => <tr key={r.id}><td>{r.period.slice(0, 7)}</td><td>{money(r.booked_turnover)}</td><td>{money(r.collected)}</td><td>{money(r.expenses)}</td></tr>)}</tbody></table></div>}</article>
-      <article className="panel"><h2>Recent cash shifts</h2>{shifts.error ? <p className="form-error">{getSupabaseError(shifts.error)}</p> : shifts.isPending ? <SkeletonTable columns={5} /> : !shifts.data?.length ? <EmptyState title="No shifts yet" /> : <div className="table-wrap"><table><thead><tr><th>Opened</th><th>Status</th><th>Expected</th><th>Counted</th><th>Difference</th></tr></thead><tbody>{shifts.data.map(s => <tr key={s.id}><td>{new Date(s.opened_at).toLocaleString()}</td><td>{s.closed_at ? 'Closed' : 'Open'}</td><td>{s.expected_cash == null ? '—' : money(s.expected_cash)}</td><td>{s.counted_cash == null ? '—' : money(s.counted_cash)}</td><td>{s.difference == null ? '—' : money(s.difference)}</td></tr>)}</tbody></table></div>}</article>
+      <article className="panel"><h2>{tr("Monthly summaries")}</h2>{summaries.error ? <p className="form-error">{uiError(getSupabaseError(summaries.error))}</p> : summaries.isPending ? <SkeletonTable columns={4} /> : !summaries.data?.length ? <EmptyState title={tr("No monthly summaries yet")} description={tr("Generated monthly.")} /> : <div className="table-wrap"><table><thead><tr><th>{tr("Month")}</th><th>{tr("Booked")}</th><th>{tr("Collected")}</th><th>{tr("Expenses")}</th></tr></thead><tbody>{summaries.data.map(r => <tr key={r.id}><td>{r.period.slice(0, 7)}</td><td>{money(r.booked_turnover)}</td><td>{money(r.collected)}</td><td>{money(r.expenses)}</td></tr>)}</tbody></table></div>}</article>
+      <article className="panel"><h2>{tr("Recent cash shifts")}</h2>{shifts.error ? <p className="form-error">{uiError(getSupabaseError(shifts.error))}</p> : shifts.isPending ? <SkeletonTable columns={5} /> : !shifts.data?.length ? <EmptyState title={tr("No shifts yet")} /> : <div className="table-wrap"><table><thead><tr><th>{tr("Opened")}</th><th>{tr("Status")}</th><th>{tr("Expected")}</th><th>{tr("Counted")}</th><th>{tr("Difference")}</th></tr></thead><tbody>{shifts.data.map(s => <tr key={s.id}><td>{new Date(s.opened_at).toLocaleString()}</td><td>{s.closed_at ? tr("Closed") : tr("Open")}</td><td>{s.expected_cash == null ? '—' : money(s.expected_cash)}</td><td>{s.counted_cash == null ? '—' : money(s.counted_cash)}</td><td>{s.difference == null ? '—' : money(s.difference)}</td></tr>)}</tbody></table></div>}</article>
     </>}
   </>
 }
 
 function RoomManager({ lodgeId }: { lodgeId: string }) {
+  useUiLanguage()
   const client = useQueryClient()
   const req = useRef(crypto.randomUUID())
   const [editing, setEditing] = useState<Room | null>(null)
@@ -111,29 +115,31 @@ function RoomManager({ lodgeId }: { lodgeId: string }) {
     } catch (e) { setError(getSupabaseError(e)) }
     finally { setBusy(false); await client.invalidateQueries({ queryKey: ['owner-rooms', lodgeId] }); await client.invalidateQueries({ queryKey: ['owner-overview', lodgeId] }) }
   }
-  return <><article className="panel"><h2>{editing ? 'Edit room ' + editing.number : 'Add room'}</h2>
+  return <><article className="panel"><h2>{editing ? tr("Edit room ") + editing.number : tr("Add room")}</h2>
     <form key={editing?.id ?? 'new'} className="form-stack" onSubmit={save}><div className="form-grid">
-      <TextField name="number" label="Room number" defaultValue={editing?.number} required maxLength={20} />
-      <SelectField key={typeOptions.join('|')} name="type" label="Room type" options={inactiveType ? ['', ...typeOptions] : typeOptions} defaultValue={defaultType} hint={inactiveType ? 'Choose an active room category.' : undefined} disabled={categories.isPending || categories.isError} required />
-      <TextField name="rate" label="Nightly rate (TZS)" type="number" min={1} step={1} defaultValue={editing?.rate} required />
-      <TextField name="capacity" label="Maximum guests" type="number" min={1} max={20} defaultValue={editing?.max_occupancy ?? 1} required />
-      <TextField name="extra" label="Extra guest charge (TZS)" type="number" min={0} step={1} defaultValue={editing?.additional_guest_charge ?? 0} required />
-    </div>{categories.isError && <p className="form-error" role="alert">Could not load room types. <button type="button" className="link-button" onClick={()=>void categories.refetch()}>Retry</button></p>}{error && <p className="form-error" role="alert">{error}</p>}{message && <p className="form-success" role="status">{message}</p>}
-    <div><SubmitButton busy={busy} disabled={categories.isPending || categories.isError} idle={editing ? 'Save changes' : 'Add room'} pending="Saving…" className="primary" /> {editing && <button type="button" className="secondary" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>}</div></form></article>
-    <article className="panel"><h2>Rooms</h2>{rooms.error ? <p className="form-error">{getSupabaseError(rooms.error)}</p> : rooms.isPending ? <SkeletonTable columns={5} /> : !rooms.data?.length ? <EmptyState title="No rooms yet" /> : <div className="table-wrap"><table><thead><tr><th>Room</th><th>Type</th><th>Rate</th><th>Capacity</th><th>Status</th><th></th></tr></thead><tbody>{rooms.data.map(room => <tr key={room.id}><td>{room.number}</td><td>{room.room_type}</td><td>{money(room.rate)}</td><td>{room.max_occupancy}</td><td><StatusPill value={room.status} /></td><td><button className="secondary" disabled={busy} onClick={() => { setEditing(room); setError(''); setMessage('') }}>Edit</button></td></tr>)}</tbody></table></div>}</article></>
+      <TextField name="number" label={tr("Room number")} defaultValue={editing?.number} required maxLength={20} />
+      <SelectField key={typeOptions.join('|')} name="type" label={tr("Room type")} options={inactiveType ? ['', ...typeOptions] : typeOptions} defaultValue={defaultType} hint={inactiveType ? tr("Choose an active room category.") : undefined} disabled={categories.isPending || categories.isError} required />
+      <TextField name="rate" label={tr("Nightly rate (TZS)")} type="number" min={1} step={1} defaultValue={editing?.rate} required />
+      <TextField name="capacity" label={tr("Maximum guests")} type="number" min={1} max={20} defaultValue={editing?.max_occupancy ?? 1} required />
+      <TextField name="extra" label={tr("Extra guest charge (TZS)")} type="number" min={0} step={1} defaultValue={editing?.additional_guest_charge ?? 0} required />
+    </div>{categories.isError && <p className="form-error" role="alert">{tr("Could not load room types.") + " "}<button type="button" className="link-button" onClick={()=>void categories.refetch()}>{tr("Retry")}</button></p>}{error && <p className="form-error" role="alert">{uiError(error)}</p>}{message && <p className="form-success" role="status">{tr(message)}</p>}
+    <div><SubmitButton busy={busy} disabled={categories.isPending || categories.isError} idle={editing ? tr("Save changes") : tr("Add room")} pending={tr("Saving…")} className="primary" /> {editing && <button type="button" className="secondary" disabled={busy} onClick={() => setEditing(null)}>{tr("Cancel")}</button>}</div></form></article>
+    <article className="panel"><h2>{tr("Rooms")}</h2>{rooms.error ? <p className="form-error">{uiError(getSupabaseError(rooms.error))}</p> : rooms.isPending ? <SkeletonTable columns={5} /> : !rooms.data?.length ? <EmptyState title={tr("No rooms yet")} /> : <div className="table-wrap"><table><thead><tr><th>{tr("Room")}</th><th>{tr("Type")}</th><th>{tr("Rate")}</th><th>{tr("Capacity")}</th><th>{tr("Status")}</th><th></th></tr></thead><tbody>{rooms.data.map(room => <tr key={room.id}><td>{room.number}</td><td>{tr(room.room_type)}</td><td>{money(room.rate)}</td><td>{room.max_occupancy}</td><td><StatusPill value={room.status} /></td><td><button className="secondary" disabled={busy} onClick={() => { setEditing(room); setError(''); setMessage('') }}>{tr("Edit")}</button></td></tr>)}</tbody></table></div>}</article></>
 }
 
 function OwnerLedger({ lodgeId }: { lodgeId: string }) {
+  useUiLanguage()
   const ledger = useQuery({ queryKey: ['owner-ledger', lodgeId], queryFn: async () => {
-    const { data, error } = await requireClient().rpc('owner_stay_ledger', { p_lodge: lodgeId, p_limit: 100 })
+    const { data, error } = await requireClient().rpc('owner_stay_ledger_v2', { p_lodge: lodgeId, p_limit: 100 })
     if (error) throw error
     return data
 
   } })
-  return <article className="panel"><h2>Recent stays</h2>{ledger.error ? <p className="form-error">{getSupabaseError(ledger.error)}</p> : ledger.isPending ? <SkeletonTable columns={6} /> : !ledger.data?.length ? <EmptyState title="No stays yet" /> : <div className="table-wrap"><table><thead><tr><th>Room</th><th>Check-in</th><th>Booked</th><th>Paid</th><th>Balance</th><th>Status</th></tr></thead><tbody>{ledger.data.map(s => <tr key={s.stay_id}><td>{s.room}</td><td>{new Date(s.check_in).toLocaleDateString()}</td><td>{money(s.booked)}</td><td>{money(s.paid)}</td><td>{money(Number(s.booked) - Number(s.paid))}</td><td>{s.check_out ? 'Checked out' : 'Active'}</td></tr>)}</tbody></table></div>}</article>
+  return <article className="panel"><h2>{tr("Recent stays")}</h2>{ledger.error ? <p className="form-error">{uiError(getSupabaseError(ledger.error))}</p> : ledger.isPending ? <SkeletonTable columns={8} /> : !ledger.data?.length ? <EmptyState title={tr("No stays yet")} /> : <div className="table-wrap"><table><thead><tr><th>{tr("Guest")}</th><th>{tr("Guest ID")}</th><th>{tr("Room")}</th><th>{tr("Check-in")}</th><th>{tr("Booked")}</th><th>{tr("Paid")}</th><th>{tr("Balance")}</th><th>{tr("Status")}</th></tr></thead><tbody>{ledger.data.map(s => <tr key={s.stay_id}><td>{s.guest_name}</td><td><code>{s.guest_reference??"—"}</code></td><td>{s.room}</td><td>{new Date(s.check_in).toLocaleDateString()}</td><td>{money(s.booked)}</td><td>{money(s.paid)}</td><td>{money(Number(s.booked) - Number(s.paid))}</td><td>{s.check_out ? tr("Checked out") : tr("Active")}</td></tr>)}</tbody></table></div>}</article>
 }
 
 function LodgeSettings({ lodgeId }: { lodgeId: string }) {
+  useUiLanguage()
   const queryClient = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -147,7 +153,7 @@ function LodgeSettings({ lodgeId }: { lodgeId: string }) {
       setMessage('Settings saved.'); await queryClient.invalidateQueries({ queryKey: ['owner-lodge', lodgeId] }); await queryClient.invalidateQueries({ queryKey: ['owner-overview', lodgeId] })
     } catch (e) { setError(getSupabaseError(e)) } finally { setBusy(false) }
   }
-  if (lodge.error) return <p className="form-error">{getSupabaseError(lodge.error)}</p>
+  if (lodge.error) return <p className="form-error">{uiError(getSupabaseError(lodge.error))}</p>
   if (!lodge.data) return <SkeletonCard lines={4} />
-  return <article className="panel"><h2>Lodge details</h2><p>{[lodge.data.ward, lodge.data.council, lodge.data.district, lodge.data.region].filter(Boolean).join(' · ')}</p><form className="form-stack" onSubmit={save}><div className="form-grid"><TextField name="name" label="Lodge name" defaultValue={lodge.data.name} required maxLength={200} /><TextField name="phone" label="Phone" defaultValue={lodge.data.phone ?? ''} maxLength={32} /><TextField name="street" label="Street / address" defaultValue={lodge.data.street ?? ''} maxLength={200} /></div>{error && <p className="form-error" role="alert">{error}</p>}{message && <p className="form-success" role="status">{message}</p>}<div><SubmitButton busy={busy} idle="Save settings" pending="Saving…" className="primary" /></div></form></article>
+  return <article className="panel"><h2>{tr("Lodge details")}</h2><p>{[lodge.data.ward, lodge.data.council, lodge.data.district, lodge.data.region].filter(Boolean).join(' · ')}</p><form className="form-stack" onSubmit={save}><div className="form-grid"><TextField name="name" label={tr("Lodge name")} defaultValue={lodge.data.name} required maxLength={200} /><TextField name="phone" label={tr("Phone")} defaultValue={lodge.data.phone ?? ''} maxLength={32} /><TextField name="street" label={tr("Street / address")} defaultValue={lodge.data.street ?? ''} maxLength={200} /></div>{error && <p className="form-error" role="alert">{uiError(error)}</p>}{message && <p className="form-success" role="status">{tr(message)}</p>}<div><SubmitButton busy={busy} idle={tr("Save settings")} pending={tr("Saving…")} className="primary" /></div></form></article>
 }

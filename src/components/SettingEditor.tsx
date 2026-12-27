@@ -1,3 +1,4 @@
+import { tr, useUiLanguage, uiError } from "../lib/i18n"
 import { useState } from 'react'
 import { settingKind, formatSettingValue } from '../lib/format'
 import { TextField } from './FormField'
@@ -9,6 +10,7 @@ export function SettingEditor({ settingKey, value, busy, onSave }: {
   busy: boolean
   onSave: (key: string, next: unknown, reason: string) => Promise<void>
 }) {
+  useUiLanguage()
   const kind = settingKind(value)
   const initial: string | boolean = kind === 'boolean'
     ? value as boolean
@@ -44,35 +46,34 @@ export function SettingEditor({ settingKey, value, busy, onSave }: {
       {kind === 'boolean' && (
         <label className="switch-row">
           <input type="checkbox" role="switch" checked={draft === true} onChange={(event) => setDraft(event.target.checked)} />
-          <span>{draft ? 'On' : 'Off'}</span>
+          <span>{draft ? tr("On") : tr("Off")}</span>
         </label>
       )}
       {(kind === 'text' || kind === 'number') && (
         <TextField
-          label="New value"
+          label={tr("New value")}
           type={kind === 'number' ? 'number' : 'text'}
           value={String(draft)}
           onChange={(event) => setDraft(event.target.value)}
         />
       )}
       {kind === 'list' && (
-        <TextField label="Values, separated by commas" value={String(draft)} onChange={(event) => setDraft(event.target.value)} placeholder="en, sw" />
+        <TextField label={tr("Values, separated by commas")} value={String(draft)} onChange={(event) => setDraft(event.target.value)} placeholder="en, sw" />
       )}
       {kind === 'other' && (
-        <label>Advanced value (JSON)
-          <textarea rows={4} value={String(draft)} onChange={(event) => setDraft(event.target.value)} />
+        <label>{tr("Advanced value (JSON)")}<textarea rows={4} value={String(draft)} onChange={(event) => setDraft(event.target.value)} />
         </label>
       )}
       <TextField
-        label="Reason for change"
+        label={tr("Reason for change")}
         value={reason}
         onChange={(event) => setReason(event.target.value)}
-        placeholder="e.g. Rebrand"
+        placeholder={tr("e.g. Rebrand")}
       />
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {error && <p className="form-error" role="alert">{uiError(error)}</p>}
       <div className="setting-actions">
-        <button className="primary" type="submit" disabled={busy || !changed}>{busy ? 'Saving…' : 'Save'}</button>
-        <span className="setting-current">Now: {formatSettingValue(value)}</span>
+        <button className="primary" type="submit" disabled={busy || !changed}>{busy ? tr("Saving…") : tr("Save")}</button>
+        <span className="setting-current">{tr("Now:") + " "}{formatSettingValue(value)}</span>
       </div>
     </form>
   )

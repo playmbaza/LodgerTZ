@@ -1,3 +1,4 @@
+import { tr, useUiLanguage } from "../lib/i18n"
 import type { ReactNode } from 'react'
 
 export type KpiTone = 'neutral' | 'positive' | 'negative' | 'warning'
@@ -10,11 +11,12 @@ export function Kpi({ label, value, delta, tone = 'neutral', note }: {
   tone?: KpiTone
   note?: ReactNode
 }) {
+  useUiLanguage()
   return (
     <article className="kpi">
-      <p className="kpi-label">{label}</p>
+      <p className="kpi-label">{tr(label)}</p>
       <div className="kpi-value">
-        <strong>{value}</strong>
+        <strong>{tr(value)}</strong>
         {delta && <span className={`kpi-delta ${tone}`}>{delta}</span>}
       </div>
       {note && <small className="kpi-note">{note}</small>}

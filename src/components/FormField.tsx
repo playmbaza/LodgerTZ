@@ -1,3 +1,4 @@
+import { tr, useUiLanguage, uiError } from "../lib/i18n"
 import { useId, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 
@@ -17,13 +18,14 @@ function useFieldIds(hint?: string, error?: string | null) {
 
 /** Label above input, optional hint, inline error shown after blur or submit. */
 export function TextField({ label, error, hint, ...input }: FieldBaseProps) {
+  useUiLanguage()
   const { id, hintId, errorId, describedBy } = useFieldIds(hint, error)
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
       <input id={id} aria-invalid={error ? true : undefined} aria-describedby={describedBy} {...input} />
-      {hint && !error && <p id={hintId} className="field-hint">{hint}</p>}
-      {error && <p id={errorId} className="field-error">{error}</p>}
+      {hint && !error && <p id={hintId} className="field-hint">{tr(hint)}</p>}
+      {error && <p id={errorId} className="field-error">{uiError(error)}</p>}
     </div>
   )
 }
@@ -34,20 +36,22 @@ export function SelectField({ label, error, hint, options, ...select }: Omit<Sel
   hint?: string
   options: readonly string[]
 }) {
+  useUiLanguage()
   const { id, hintId, errorId, describedBy } = useFieldIds(hint, error)
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
       <select id={id} aria-invalid={error ? true : undefined} aria-describedby={describedBy} {...select}>
-        {options.map((option) => <option key={option} value={option}>{option}</option>)}
+        {options.map((option) => <option key={option} value={option}>{tr(option)}</option>)}
       </select>
-      {hint && !error && <p id={hintId} className="field-hint">{hint}</p>}
-      {error && <p id={errorId} className="field-error">{error}</p>}
+      {hint && !error && <p id={hintId} className="field-hint">{tr(hint)}</p>}
+      {error && <p id={errorId} className="field-error">{uiError(error)}</p>}
     </div>
   )
 }
 
 export function PasswordField({ label, error, hint, ...input }: FieldBaseProps) {
+  useUiLanguage()
   const [visible, setVisible] = useState(false)
   const { id, hintId, errorId, describedBy } = useFieldIds(hint, error)
   return (
@@ -64,15 +68,15 @@ export function PasswordField({ label, error, hint, ...input }: FieldBaseProps) 
         <button
           type="button"
           className="password-toggle"
-          aria-label={visible ? 'Hide password' : 'Show password'}
+          aria-label={visible ? tr("Hide password") : tr("Show password")}
           aria-pressed={visible}
           onClick={() => setVisible((value) => !value)}
         >
           {visible ? <EyeOff size={16} /> : <Eye size={16} />}
         </button>
       </div>
-      {hint && !error && <p id={hintId} className="field-hint">{hint}</p>}
-      {error && <p id={errorId} className="field-error">{error}</p>}
+      {hint && !error && <p id={hintId} className="field-hint">{tr(hint)}</p>}
+      {error && <p id={errorId} className="field-error">{uiError(error)}</p>}
     </div>
   )
 }
@@ -89,11 +93,12 @@ export function SubmitButton({ busy, disabled, idle, pending, className = 'prima
   className?: string
   form?: string
 }) {
+  useUiLanguage()
   return (
     <button type="submit" form={form} className={className} disabled={busy || disabled} aria-busy={busy}>
       <span className="btn-label">
-        <span aria-hidden={busy} className={busy ? 'is-hidden' : undefined}>{idle}</span>
-        <span aria-hidden={!busy} className={busy ? undefined : 'is-hidden'}>{pending}</span>
+        <span aria-hidden={busy} className={busy ? 'is-hidden' : undefined}>{tr(idle)}</span>
+        <span aria-hidden={!busy} className={busy ? undefined : 'is-hidden'}>{tr(pending)}</span>
       </span>
     </button>
   )

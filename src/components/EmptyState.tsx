@@ -1,6 +1,8 @@
+import { useUiLanguage } from "../lib/i18n"
 import type { ReactNode } from 'react'
 
 export function EmptyState({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
+  useUiLanguage()
   return (
     <div className="empty-state">
       <p className="empty-title">{title}</p>

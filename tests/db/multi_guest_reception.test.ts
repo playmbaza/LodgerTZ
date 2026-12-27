@@ -778,4 +778,45 @@ describe('Multi-guest and reception-completion workflows', () => {
     }finally{await database.exec('reset role')}
   })
 
+  it('shows pending guest requests to the owner and staff, signals cross-client updates, and preserves lodge isolation', async () => {
+    await actAs(database,ids.owner)
+    const room=(await database.query<{id:string}>('select public.create_room($1,$2,$3,$4,$5) as id',[ids.lodgeOne,'901','Standard',30000,crypto.randomUUID()])).rows[0].id
+    await database.query('select public.set_guest_access($1,true)',[ids.lodgeOne])
+    const version=async() => Number((await database.query<{version:number}>('select version from public.lodge_sync_versions where lodge_id=$1',[ids.lodgeOne])).rows[0].version)
+    const before=await version(), code=crypto.randomUUID()
+    await actAs(database,'')
+    await database.exec('set role anon')
+    try {
+      await database.query('select public.guest_submit_checkin_v2($1,$2,$3,1,30000,$4::jsonb)',[ids.lodgeOne,code,room,JSON.stringify(intl({full_name:'Owner Approved Guest',phone:'+14155550901',id_type:'Passport',id_number:'OWNER-LIVE-901'}))])
+      await expect(database.query('select * from public.lodge_sync_versions')).rejects.toThrow(/permission denied/i)
+    } finally {await database.exec('reset role')}
+    expect(await version()).toBeGreaterThan(before)
+    const request=(await database.query<{id:string}>('select id from private.guest_self_requests where room_id=$1',[room])).rows[0].id
+    await actAs(database,ids.owner); await database.exec('set role authenticated')
+    try {
+      const inbox=(await database.query<{q:{checkins:{id:string}[]}}>('select public.reception_guest_queue_v2($1) as q',[ids.lodgeOne])).rows[0].q
+      expect(inbox.checkins.some(x=>x.id===request)).toBe(true)
+      await database.query('select public.reception_review_guest_checkin($1,true)',[request])
+    } finally {await database.exec('reset role')}
+    const after=await version();expect(after).toBeGreaterThan(before)
+    await actAs(database,ids.receptionistTwo); await database.exec('set role authenticated')
+    try {
+      expect((await database.query('select lodge_id from public.lodge_sync_versions where lodge_id=$1',[ids.lodgeOne])).rows).toHaveLength(0)
+      await expect(database.query('select public.reception_guest_queue_v2($1)',[ids.lodgeOne])).rejects.toThrow(/forbidden/i)
+      await expect(database.query('select public.reception_review_guest_checkin($1,true)',[request])).rejects.toThrow(/forbidden/i)
+    } finally {await database.exec('reset role')}
+    await actAs(database,ids.receptionist)
+    expect((await database.query<{q:{checkins:{id:string}[]}}>('select public.reception_guest_queue_v2($1) as q',[ids.lodgeOne])).rows[0].q.checkins.some(x=>x.id===request)).toBe(false)
+    await actAs(database,'')
+    const claim=(await database.query<{id:string}>("select public.guest_claim_payment($1,$2,$3,30000,'M-Pesa','OWNER-LIVE-TXN',true) as id",[ids.lodgeOne,code,crypto.randomUUID()])).rows[0].id
+    expect(await version()).toBeGreaterThan(after)
+    await actAs(database,ids.owner)
+    await database.query('select public.reception_review_guest_payment($1,true)',[claim])
+    await database.query('select public.reception_approve_guest_checkout($1)',[request])
+    const ledger=(await database.query('select * from public.owner_stay_ledger_v2($1,100)',[ids.lodgeOne])).rows
+    expect(ledger.some(r=>r.guest_name==='Owner Approved Guest'&&r.check_out!=null&&String(r.paid)==='30000')).toBe(true)
+    await actAs(database,'')
+    expect((await database.query('select public.guest_stay_status_v2($1,$2) as s',[ids.lodgeOne,code])).rows[0]).toMatchObject({s:{status:'CHECKED_OUT',balance:0,paid:30000}})
+  })
+
 })

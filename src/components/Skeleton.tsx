@@ -1,3 +1,4 @@
+import { tr, useUiLanguage } from "../lib/i18n"
 import type { CSSProperties } from 'react'
 import { Brand } from './Brand'
 
@@ -10,12 +11,14 @@ type SkeletonProps = {
 
 /** Base block. Give it the same size as the content it stands in for. */
 export function Skeleton({ width = '100%', height = 14, radius, className = '' }: SkeletonProps) {
+  useUiLanguage()
   return <span aria-hidden="true" className={`skeleton ${className}`} style={{ display: 'block', width, height, borderRadius: radius }} />
 }
 
 export function SkeletonKpiRow({ count = 3 }: { count?: number }) {
+  useUiLanguage()
   return (
-    <div className="kpi-grid" role="status" aria-label="Loading">
+    <div className="kpi-grid" role="status" aria-label={tr("Loading")}>
       {Array.from({ length: count }, (_, i) => (
         <article key={i} className="kpi">
           <Skeleton width="45%" height={10} />
@@ -28,8 +31,9 @@ export function SkeletonKpiRow({ count = 3 }: { count?: number }) {
 }
 
 export function SkeletonTable({ rows = 5, columns = 4 }: { rows?: number; columns?: number }) {
+  useUiLanguage()
   return (
-    <div className="table-wrap" role="status" aria-label="Loading">
+    <div className="table-wrap" role="status" aria-label={tr("Loading")}>
       <table aria-hidden="true">
         <tbody>
           {Array.from({ length: rows }, (_, r) => (
@@ -46,8 +50,9 @@ export function SkeletonTable({ rows = 5, columns = 4 }: { rows?: number; column
 }
 
 export function SkeletonCard({ lines = 3 }: { lines?: number }) {
+  useUiLanguage()
   return (
-    <section className="panel" role="status" aria-label="Loading">
+    <section className="panel" role="status" aria-label={tr("Loading")}>
       <Skeleton width="30%" height={14} />
       <div style={{ display: 'grid', gap: 10, marginTop: 16 }}>
         {Array.from({ length: lines }, (_, i) => <Skeleton key={i} width={i === lines - 1 ? '55%' : '100%'} height={12} />)}
@@ -58,8 +63,9 @@ export function SkeletonCard({ lines = 3 }: { lines?: number }) {
 
 /** Matches the authenticated shell so the page does not jump when the session resolves. */
 export function ShellSkeleton() {
+  useUiLanguage()
   return (
-    <div className="app-shell" role="status" aria-label="Loading workspace">
+    <div className="app-shell" role="status" aria-label={tr("Loading workspace")}>
       <aside className="sidebar" aria-hidden="true">
         <div className="sidebar-brand"><Brand /></div>
         <div style={{ display: 'grid', gap: 6 }}>
@@ -81,8 +87,9 @@ export function ShellSkeleton() {
 }
 
 export function SkeletonRoomGrid({ count = 6 }: { count?: number }) {
+  useUiLanguage()
   return (
-    <div className="room-grid" role="status" aria-label="Loading rooms">
+    <div className="room-grid" role="status" aria-label={tr("Loading rooms")}>
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="room-card" aria-hidden="true">
           <div className="room-card-head">

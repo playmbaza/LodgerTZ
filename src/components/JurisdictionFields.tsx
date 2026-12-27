@@ -1,3 +1,4 @@
+import { tr, useUiLanguage } from "../lib/i18n"
 import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
@@ -37,6 +38,7 @@ export function JurisdictionFields({ value, onChange }: {
   value: Selection
   onChange: (value: Selection) => void
 }) {
+  useUiLanguage()
   const id = useId()
   const regions = useLocationOptions('region', null, true)
   const districts = useLocationOptions('district', value.region || null, Boolean(value.region))
@@ -48,15 +50,15 @@ export function JurisdictionFields({ value, onChange }: {
     const parentReady = index === 0 || Boolean(value[levels[index - 1]])
     const query = queries[index]
     const options = query.data ?? []
-    const label = level[0].toUpperCase() + level.slice(1)
+    const label = tr(level[0].toUpperCase() + level.slice(1))
     const fieldId = id + '-' + level
     const loading = parentReady && query.isFetching && options.length === 0
     const failed = parentReady && (query.isError || !supabase) && options.length === 0
     const empty = parentReady && query.isSuccess && options.length === 0
-    const placeholder = loading ? 'Loading ' + level + '…'
-      : failed ? 'Unable to load ' + level
-      : empty ? 'No ' + level + ' options'
-      : 'Select ' + level
+    const placeholder = loading ? tr('Loading')+' '+label+'…'
+      : failed ? tr('Could not load')+' '+label
+      : empty ? tr('No options found.')
+      : tr('Select')+' '+label
 
     return <div className="field" key={level}>
       <label htmlFor={fieldId}>{label}</label>
@@ -71,11 +73,11 @@ export function JurisdictionFields({ value, onChange }: {
         {options.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </select>
       {failed && <p className="field-error" role="alert">
-        Could not load {level}.{' '}
-        {supabase && <button type="button" className="link-button" onClick={() => void query.refetch()} disabled={query.isFetching}>Retry</button>}
+        {tr('Could not load')} {label}.{' '}
+        {supabase && <button type="button" className="link-button" onClick={() => void query.refetch()} disabled={query.isFetching}>{tr("Retry")}</button>}
       </p>}
-      {empty && <p className="field-error" role="status">No options found.{' '}
-        <button type="button" className="link-button" onClick={() => void query.refetch()} disabled={query.isFetching}>Retry</button>
+      {empty && <p className="field-error" role="status">{tr("No options found.")}{' '}
+        <button type="button" className="link-button" onClick={() => void query.refetch()} disabled={query.isFetching}>{tr("Retry")}</button>
       </p>}
     </div>
   })}</>

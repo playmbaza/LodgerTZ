@@ -1,3 +1,4 @@
+import { tr, useUiLanguage } from "../lib/i18n"
 import { humanize } from '../lib/format'
 
 type Tone = 'positive' | 'negative' | 'warning' | 'neutral'
@@ -16,9 +17,10 @@ function toneOf(value: string): Tone {
 
 /** Colored status with a readable label. Booleans read as On and Off. */
 export function StatusPill({ value }: { value: string | boolean | null | undefined }) {
+  useUiLanguage()
   if (typeof value === 'boolean') {
-    return <span className="status-pill" data-tone={value ? 'positive' : 'neutral'}>{value ? 'On' : 'Off'}</span>
+    return <span className="status-pill" data-tone={value ? 'positive' : 'neutral'}>{value ? tr("On") : tr("Off")}</span>
   }
-  if (!value) return <span className="status-pill" data-tone="neutral">Unknown</span>
-  return <span className="status-pill" data-tone={toneOf(value)}>{humanize(value)}</span>
+  if (!value) return <span className="status-pill" data-tone="neutral">{tr("Unknown")}</span>
+  return <span className="status-pill" data-tone={toneOf(value)}>{tr(humanize(value))}</span>
 }

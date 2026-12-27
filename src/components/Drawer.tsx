@@ -1,3 +1,4 @@
+import { tr, useUiLanguage } from "../lib/i18n"
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 
@@ -15,6 +16,7 @@ export function Drawer({ eyebrow, title, onClose, children, footer }: {
   children: ReactNode
   footer?: ReactNode
 }) {
+  useUiLanguage()
   const titleId = useId()
   const panelRef = useRef<HTMLElement>(null)
   const onCloseRef = useRef(onClose)
@@ -62,7 +64,7 @@ export function Drawer({ eyebrow, title, onClose, children, footer }: {
             {eyebrow && <p className="eyebrow">{eyebrow}</p>}
             <h2 id={titleId}>{title}</h2>
           </div>
-          <button type="button" className="icon-button" aria-label="Close" onClick={onClose}><X size={18} /></button>
+          <button type="button" className="icon-button" aria-label={tr("Close")} onClick={onClose}><X size={18} /></button>
         </header>
         <div className="drawer-body">{children}</div>
         {footer && <footer className="drawer-foot">{footer}</footer>}

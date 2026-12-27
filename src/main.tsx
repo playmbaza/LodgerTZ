@@ -5,9 +5,10 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './app/App'
 import './styles.css'
 import './lib/i18n'
+import { operationalPollInterval } from './lib/liveSync'
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 30_000, retry: 1 } }
+  defaultOptions: { queries: { staleTime: 0, retry: 1, refetchOnWindowFocus: 'always', refetchOnReconnect: 'always', refetchInterval: query=>operationalPollInterval(query.queryKey), refetchIntervalInBackground: false } }
 })
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

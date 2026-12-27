@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+test.beforeEach(async ({page})=>{await page.addInitScript(()=>localStorage.setItem('ll-language','en'))})
 
 test('login has no demo accounts or fictional business records', async ({ page }) => {
   await page.goto('/login')

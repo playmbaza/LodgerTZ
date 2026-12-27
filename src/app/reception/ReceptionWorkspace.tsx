@@ -1,3 +1,4 @@
+import { tr, useUiLanguage, localizeCountry, uiError } from "../../lib/i18n"
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -30,12 +31,13 @@ function normalizePhone(raw: string): string {
 }
 
 function CountryCodeSelect({ name, label, required }: { name: string; label: string; required?: boolean }) {
+  useUiLanguage()
   return (
     <div className="field">
       <label>{label}</label>
       <select name={name} defaultValue="" required={required}>
-        <option value="" disabled>Select country</option>
-        {countryCodeOptions.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
+        <option value="" disabled>{tr("Select country")}</option>
+        {countryCodeOptions.map((o) => <option key={o.code} value={o.code}>{localizeCountry(o.code,o.name)}</option>)}
       </select>
     </div>
   )
@@ -69,6 +71,7 @@ type DashboardData = {
 }
 
 export function ReceptionDashboard({ lodgeId }: { lodgeId: string }) {
+  useUiLanguage()
   const navigate = useNavigate()
   const query = useQuery({
     queryKey: ['reception-dashboard', lodgeId],
@@ -80,7 +83,7 @@ export function ReceptionDashboard({ lodgeId }: { lodgeId: string }) {
       return data as DashboardData
     }
   })
-  if (query.error) return <p className="form-error" role="alert">{getSupabaseError(query.error)}</p>
+  if (query.error) return <p className="form-error" role="alert">{uiError(getSupabaseError(query.error))}</p>
   if (query.isPending || !query.data) return <SkeletonCard lines={6} />
   const d = query.data
   const actions: { label: string; to: string; icon: typeof BedDouble }[] = [
@@ -94,31 +97,31 @@ export function ReceptionDashboard({ lodgeId }: { lodgeId: string }) {
   return (
     <>
       <div className="kpi-grid">
-        <Kpi label="Total rooms" value={String(d.rooms)} />
-        <Kpi label="Available" value={String(d.available)} tone="positive" />
-        <Kpi label="Occupied" value={String(d.occupied)} />
-        <Kpi label="Reserved" value={String(d.reserved)} />
-        <Kpi label="Needs cleaning" value={String(d.cleaning)} tone="warning" />
-        <Kpi label="Maintenance" value={String(d.maintenance)} tone="negative" />
-        <Kpi label="Active stays" value={String(d.active_stays)} />
-        <Kpi label="Guests in house" value={String(d.current_guests)} />
-        <Kpi label="Arrivals today" value={String(d.arrivals_today)} />
-        <Kpi label="Departures today" value={String(d.departures_today)} />
-        <Kpi label="Booked revenue today" value={formatTZS(d.booked_revenue_today * 100)} />
-        <Kpi label="Collected today" value={formatTZS(d.payments_collected_today * 100)} tone="positive" />
-        <Kpi label="Outstanding balances" value={formatTZS(d.outstanding_balances * 100)} tone="warning" />
-        <Kpi label="Shift" value={d.shift ? (d.shift.closed_at ? 'Closed' : 'Open') : 'Not opened'} tone={d.shift && !d.shift.closed_at ? 'positive' : 'neutral'} />
+        <Kpi label={tr("Total rooms")} value={String(d.rooms)} />
+        <Kpi label={tr("Available")} value={String(d.available)} tone="positive" />
+        <Kpi label={tr("Occupied")} value={String(d.occupied)} />
+        <Kpi label={tr("Reserved")} value={String(d.reserved)} />
+        <Kpi label={tr("Needs cleaning")} value={String(d.cleaning)} tone="warning" />
+        <Kpi label={tr("Maintenance")} value={String(d.maintenance)} tone="negative" />
+        <Kpi label={tr("Active stays")} value={String(d.active_stays)} />
+        <Kpi label={tr("Guests in house")} value={String(d.current_guests)} />
+        <Kpi label={tr("Arrivals today")} value={String(d.arrivals_today)} />
+        <Kpi label={tr("Departures today")} value={String(d.departures_today)} />
+        <Kpi label={tr("Booked revenue today")} value={formatTZS(d.booked_revenue_today * 100)} />
+        <Kpi label={tr("Collected today")} value={formatTZS(d.payments_collected_today * 100)} tone="positive" />
+        <Kpi label={tr("Outstanding balances")} value={formatTZS(d.outstanding_balances * 100)} tone="warning" />
+        <Kpi label={tr("Shift")} value={d.shift ? (d.shift.closed_at ? 'Closed' : 'Open') : 'Not opened'} tone={d.shift && !d.shift.closed_at ? 'positive' : 'neutral'} />
       </div>
       <article className="panel">
-        <div className="panel-head"><h2>Quick actions</h2><span className="access-note">Every action runs against the live backend</span></div>
+        <div className="panel-head"><h2>{tr("Quick actions")}</h2><span className="access-note">{tr("Every action runs against the live backend")}</span></div>
         <div className="quick-actions">
           {actions.map((a) => (
             <button key={a.to} className="quick-action" type="button" onClick={() => navigate(a.to)}>
-              <a.icon size={18} /><span>{a.label}</span>
+              <a.icon size={18} /><span>{tr(a.label)}</span>
             </button>
           ))}
         </div>
-        <p className="field-hint">Booked revenue excludes payment status; collected payments are tracked separately.</p>
+        <p className="field-hint">{tr("Booked revenue excludes payment status; collected payments are tracked separately.")}</p>
       </article>
     </>
   )
@@ -127,6 +130,7 @@ export function ReceptionDashboard({ lodgeId }: { lodgeId: string }) {
 /* ----------------------------- Rooms board ----------------------------- */
 
 export function ReceptionRoomsPage({ lodgeId }: { lodgeId: string }) {
+  useUiLanguage()
   const queryClient = useQueryClient()
   const [checkInRoom, setCheckInRoom] = useState<Room | null>(null)
   const [guestsRoom, setGuestsRoom] = useState<{ room: Room; stayId: string } | null>(null)
@@ -214,7 +218,7 @@ export function ReceptionRoomsPage({ lodgeId }: { lodgeId: string }) {
         setCheckInRoom(room)
         return
       } else {
-        setError(`No action available for a ${room.status} room.`)
+        setError("No action available for this room.")
         return
       }
       await invalidate()
@@ -226,9 +230,9 @@ export function ReceptionRoomsPage({ lodgeId }: { lodgeId: string }) {
   const loadError = roomsQuery.error ?? staysQuery.error
   return (
     <>
-      <div className="section-heading"><div><h2>Room board</h2></div></div>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {loadError && <p className="form-error" role="alert">{getSupabaseError(loadError)}</p>}
+      <div className="section-heading"><div><h2>{tr("Room board")}</h2></div></div>
+      {error && <p className="form-error" role="alert">{uiError(error)}</p>}
+      {loadError && <p className="form-error" role="alert">{uiError(getSupabaseError(loadError))}</p>}
       {roomsQuery.isPending || staysQuery.isPending ? <SkeletonCard lines={4} /> : (
         <div className="room-grid">
           {(roomsQuery.data ?? []).map((room) => {
@@ -238,24 +242,24 @@ export function ReceptionRoomsPage({ lodgeId }: { lodgeId: string }) {
             return (
               <article className="room-card" key={room.id}>
                 <div className="room-card-head"><span>{room.number}</span><StatusPill value={room.status} /></div>
-                <p>{room.room_type}</p>
-                <strong>{formatTZS(Number(room.rate) * 100)}</strong><small>per night · max {room.max_occupancy}</small>
+                <p>{tr(room.room_type)}</p>
+                <strong>{formatTZS(Number(room.rate) * 100)}</strong><small>{tr("per night · max") + " "}{room.max_occupancy}</small>
                 {stay && <>
-                  <small>Guests: {counts?.count ?? 1} / {room.max_occupancy}{primaryName ? ` · ${primaryName}` : ''}</small>
-                  <small>In {new Date(stay.check_in).toLocaleDateString()} → {new Date(stay.expected_out).toLocaleDateString()}</small>
+                  <small>{tr("Guests:") + " "}{counts?.count ?? 1} / {room.max_occupancy}{primaryName ? ` · ${primaryName}` : ''}</small>
+                  <small>{tr("In") + " "}{new Date(stay.check_in).toLocaleDateString()} → {new Date(stay.expected_out).toLocaleDateString()}</small>
                 </>}
                 <div className="room-actions">
                   {stay ? (
                     <>
-                      <button type="button" className="secondary" onClick={() => setGuestsRoom({ room, stayId: stay.id })}>Guests</button>
-                      <button type="button" disabled={guestCounts.isPending} onClick={() => void act(room, stay.id)}>Check out</button>
+                      <button type="button" className="secondary" onClick={() => setGuestsRoom({ room, stayId: stay.id })}>{tr("Guests")}</button>
+                      <button type="button" disabled={guestCounts.isPending} onClick={() => void act(room, stay.id)}>{tr("Check out")}</button>
                     </>
                   ) : room.status === 'Needs Cleaning' ? (
-                    <button type="button" onClick={() => void act(room)}>Mark clean</button>
+                    <button type="button" onClick={() => void act(room)}>{tr("Mark clean")}</button>
                   ) : room.status === 'Available' ? (
-                    <button type="button" onClick={() => void act(room)}>Check in</button>
+                    <button type="button" onClick={() => void act(room)}>{tr("Check in")}</button>
                   ) : (
-                    <button type="button" disabled>Unavailable</button>
+                    <button type="button" disabled>{tr("Unavailable")}</button>
                   )}
                 </div>
               </article>
@@ -287,6 +291,7 @@ export function ReceptionRoomsPage({ lodgeId }: { lodgeId: string }) {
 export function MultiGuestCheckInDrawer({ room, onClose, onComplete }: {
   room: Room; onClose: () => void; onComplete: () => Promise<void>
 }) {
+  useUiLanguage()
   const checkInRequestId = useRef(crypto.randomUUID())
   const accessCode=useRef(generateGuestAccessCode())
   const [guestReference,setGuestReference]=useState('')
@@ -306,7 +311,7 @@ export function MultiGuestCheckInDrawer({ room, onClose, onComplete }: {
   const update = (idx: number, patch: Partial<GuestCard>) =>
     setGuests((prev) => prev.map((g, i) => (i === idx ? { ...g, ...patch } : g)))
   const addGuest = () => {
-    if (guests.length >= capacity) { setError(`Room capacity is ${capacity}.`); return }
+    if (guests.length >= capacity) { setError(`${tr("Capacity")}: ${capacity}.`); return }
     setError(null)
     setGuests((prev) => [...prev, emptyGuest(false)])
   }
@@ -320,7 +325,7 @@ export function MultiGuestCheckInDrawer({ room, onClose, onComplete }: {
     if (!supabase) { setError('Supabase is not configured.'); return }
     setError(null)
     if (guests.length < 1 || guests.length > capacity) {
-      setError(`Guest count must be between 1 and ${capacity}.`)
+      setError(`${tr("Guests")}: 1–${capacity}.`)
       return
     }
     if (!Number.isInteger(nights) || nights < 1 || nights > 365) {
@@ -376,79 +381,79 @@ export function MultiGuestCheckInDrawer({ room, onClose, onComplete }: {
     }
   }
 
-  if(guestReference)return <Drawer title="Guest checked in" onClose={()=>void onComplete()} footer={<button className="primary" onClick={()=>void onComplete()}>Done</button>}>
-    <div className="guest-id-box"><span>Guest ID</span><code>{guestReference}</code><span>Private access code</span><code>{accessCode.current}</code>
-      <p className="muted-text">Share both with the guest privately.</p>
-      <button className="secondary" onClick={()=>void navigator.clipboard.writeText('Guest ID: '+guestReference+' / Private access code: '+accessCode.current).then(()=>setCopied(true)).catch(()=>setError('Copy the credentials manually.'))}>{copied?'Copied':'Copy both'}</button>
-      {error&&<p className="form-error">{error}</p>}
+  if(guestReference)return <Drawer title={tr("Guest checked in")} onClose={()=>void onComplete()} footer={<button className="primary" onClick={()=>void onComplete()}>{tr("Done")}</button>}>
+    <div className="guest-id-box"><span>{tr("Guest ID")}</span><code>{guestReference}</code><span>{tr("Private access code")}</span><code>{accessCode.current}</code>
+      <p className="muted-text">{tr("Share both with the guest privately.")}</p>
+      <button className="secondary" onClick={()=>void navigator.clipboard.writeText(tr('Guest ID')+': '+guestReference+' / '+tr('Private access code')+': '+accessCode.current).then(()=>setCopied(true)).catch(()=>setError('Copy the credentials manually.'))}>{copied?tr("Copied"):tr("Copy both")}</button>
+      {error&&<p className="form-error">{uiError(error)}</p>}
     </div>
   </Drawer>
 
   return (
     <Drawer
-      eyebrow={`Room ${room.number} · ${room.room_type} · ${formatTZS(Number(room.rate) * 100)}/night`}
-      title="Check in"
+      eyebrow={`${tr("Room")} ${room.number} · ${tr(room.room_type)} · ${formatTZS(Number(room.rate) * 100)}/${tr("night")}`}
+      title={tr("Check in")}
       onClose={onClose}
       footer={<>
-        <button type="button" className="secondary" onClick={onClose}>Cancel</button>
-        <SubmitButton busy={busy} form="multicheckin-form" className="primary" idle="Confirm check-in" pending="Saving…" />
+        <button type="button" className="secondary" onClick={onClose}>{tr("Cancel")}</button>
+        <SubmitButton busy={busy} form="multicheckin-form" className="primary" idle={tr("Confirm check-in")} pending={tr("Saving…")} />
       </>}
     >
       <form id="multicheckin-form" onSubmit={(e) => void submit(e)}>
         <div className="form-grid">
-          <TextField type="number" min={1} max={365} label="Number of nights" value={nights}
+          <TextField type="number" min={1} max={365} label={tr("Number of nights")} value={nights}
             onChange={(e) => setNights(Number(e.target.value))} />
-          <SelectField name="method" label="Payment method" options={[...PAYMENT_METHODS]} value={method}
+          <SelectField name="method" label={tr("Payment method")} options={[...PAYMENT_METHODS]} value={method}
             onChange={(e) => setMethod(e.target.value)} />
-          <TextField type="number" min={0} step={1} label="Amount paid now (TZS)" value={amount}
+          <TextField type="number" min={0} step={1} label={tr("Amount paid now (TZS)")} value={amount}
             onChange={(e) => setAmount(Number(e.target.value))} />
         </div>
 
         {guests.map((g, idx) => (
           <fieldset className="guest-card" key={idx}>
-            <legend>{idx === 0 ? 'Primary guest' : `Accompanying guest ${idx}`}</legend>
-            {idx > 0 && <button type="button" className="icon-button ghost" aria-label="Remove guest" onClick={() => removeGuest(idx)}><Trash2 size={16} /></button>}
+            <legend>{idx === 0 ? tr("Primary guest") : `${tr("Accompanying guest")} ${idx}`}</legend>
+            {idx > 0 && <button type="button" className="icon-button ghost" aria-label={tr("Remove guest")} onClick={() => removeGuest(idx)}><Trash2 size={16} /></button>}
             <div className="form-grid">
               {idx > 0 ? <CompanionFields value={{ ...g, gender: g.gender ?? '' }} onChange={v => update(idx,v)}/> : <>
-                <TextField label="Full name" required maxLength={200} value={g.full_name} onChange={e => update(idx,{full_name:e.target.value})}/>
-                <TextField type="tel" label="Mobile number" required maxLength={25} placeholder="+255…" value={g.phone} onChange={e => update(idx,{phone:e.target.value})}/>
+                <TextField label={tr("Full name")} required maxLength={200} value={g.full_name} onChange={e => update(idx,{full_name:e.target.value})}/>
+                <TextField type="tel" label={tr("Mobile number")} required maxLength={25} placeholder="+255…" value={g.phone} onChange={e => update(idx,{phone:e.target.value})}/>
                 <label className="guest-toggle"><input type="checkbox" checked={Boolean(g.foreigner)} onChange={e => {
                   const foreigner=e.target.checked
                   update(idx,{foreigner,citizenship_iso:foreigner?'':'TZ',residence_iso:foreigner?'':'TZ',id_type:foreigner?'Passport':'NIDA',id_number:'',purpose:'',region:'',district:'',council:'',ward:''})
-                }}/>Foreigner (non-Tanzanian)</label>
+                }}/>{tr("Foreigner (non-Tanzanian)")}</label>
                 {g.foreigner ? <>
-                  <label>Country of origin<select value={g.citizenship_iso} required onChange={e=>update(idx,{citizenship_iso:e.target.value,residence_iso:e.target.value,region:'',district:'',council:'',ward:''})}>
-                    <option value="" disabled>Select country</option>{countryCodeOptions.filter(o=>o.code!=='TZ').map(o=><option key={o.code} value={o.code}>{o.name}</option>)}
+                  <label>{tr("Country of origin")}<select value={g.citizenship_iso} required onChange={e=>update(idx,{citizenship_iso:e.target.value,residence_iso:e.target.value,region:'',district:'',council:'',ward:''})}>
+                    <option value="" disabled>{tr("Select country")}</option>{countryCodeOptions.filter(o=>o.code!=='TZ').map(o=><option key={o.code} value={o.code}>{localizeCountry(o.code,o.name)}</option>)}
                   </select></label>
-                  <TextField label="Passport number" required maxLength={100} value={g.id_number} onChange={e=>update(idx,{id_number:e.target.value})}/>
-                  <TextField label="Purpose of visit" required maxLength={200} value={g.purpose??''} onChange={e=>update(idx,{purpose:e.target.value})}/>
+                  <TextField label={tr("Passport number")} required maxLength={100} value={g.id_number} onChange={e=>update(idx,{id_number:e.target.value})}/>
+                  <TextField label={tr("Purpose of visit")} required maxLength={200} value={g.purpose??''} onChange={e=>update(idx,{purpose:e.target.value})}/>
                 </>:<>
-                  <SelectField label="ID type" options={[...ID_TYPES]} value={g.id_type} onChange={e=>update(idx,{id_type:e.target.value})}/>
-                  <TextField label="ID number" required maxLength={100} value={g.id_number} onChange={e=>update(idx,{id_number:e.target.value})}/>
+                  <SelectField label={tr("ID type")} options={[...ID_TYPES]} value={g.id_type} onChange={e=>update(idx,{id_type:e.target.value})}/>
+                  <TextField label={tr("ID number")} required maxLength={100} value={g.id_number} onChange={e=>update(idx,{id_number:e.target.value})}/>
                 </>}
-                <label>Country of residence<select value={g.residence_iso} required onChange={e=>update(idx,{residence_iso:e.target.value,region:'',district:'',council:'',ward:''})}>
-                  <option value="" disabled>Select country</option>{countryCodeOptions.map(o=><option key={o.code} value={o.code}>{o.name}</option>)}
+                <label>{tr("Country of residence")}<select value={g.residence_iso} required onChange={e=>update(idx,{residence_iso:e.target.value,region:'',district:'',council:'',ward:''})}>
+                  <option value="" disabled>{tr("Select country")}</option>{countryCodeOptions.map(o=><option key={o.code} value={o.code}>{localizeCountry(o.code,o.name)}</option>)}
                 </select></label>
                 {g.residence_iso==='TZ'&&<>
-                  <TextField label="Region" required value={g.region} onChange={e=>update(idx,{region:e.target.value})}/>
-                  <TextField label="District" required value={g.district} onChange={e=>update(idx,{district:e.target.value})}/>
-                  <TextField label="Council" required value={g.council} onChange={e=>update(idx,{council:e.target.value})}/>
-                  <TextField label="Ward" value={g.ward} onChange={e=>update(idx,{ward:e.target.value})}/>
+                  <TextField label={tr("Region")} required value={g.region} onChange={e=>update(idx,{region:e.target.value})}/>
+                  <TextField label={tr("District")} required value={g.district} onChange={e=>update(idx,{district:e.target.value})}/>
+                  <TextField label={tr("Council")} required value={g.council} onChange={e=>update(idx,{council:e.target.value})}/>
+                  <TextField label={tr("Ward")} value={g.ward} onChange={e=>update(idx,{ward:e.target.value})}/>
                 </>}
-                <TextField type="email" label="Email (optional)" value={g.email} onChange={e=>update(idx,{email:e.target.value})}/>
+                <TextField type="email" label={tr("Email (optional)")} value={g.email} onChange={e=>update(idx,{email:e.target.value})}/>
               </>}
             </div>
           </fieldset>
         ))}
 
         <button type="button" className="secondary add-guest" onClick={addGuest} disabled={remaining <= 0}>
-          <UserPlus size={16} /><span>Add accompanying guest</span>
+          <UserPlus size={16} /><span>{tr("Add accompanying guest")}</span>
         </button>
         <div className="drawer-total">
-          <span>Guests: {guests.length} / {capacity} · Booked value</span>
+          <span>{tr("Guests:") + " "}{guests.length} / {capacity}{" " + tr("· Booked value")}</span>
           <strong>{formatTZS(booked * 100)}</strong>
         </div>
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {error && <p className="form-error" role="alert">{uiError(error)}</p>}
       </form>
     </Drawer>
   )
@@ -465,6 +470,7 @@ type StayGuest = {
 export function StayGuestsDrawer({ room, stayId, onClose, onComplete }: {
   room: Room; stayId: string; onClose: () => void; onComplete: () => Promise<void>
 }) {
+  useUiLanguage()
   const queryClient = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -559,25 +565,25 @@ export function StayGuestsDrawer({ room, stayId, onClose, onComplete }: {
   }
 
   return (
-    <Drawer eyebrow={`Room ${room.number}`} title="Stay guests" onClose={onClose}
-      footer={<button type="button" className="secondary" onClick={() => void onComplete()}>Done</button>}>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {guestsQuery.error && <p className="form-error" role="alert">{getSupabaseError(guestsQuery.error)}</p>}
+    <Drawer eyebrow={`${tr("Room")} ${room.number}`} title={tr("Stay guests")} onClose={onClose}
+      footer={<button type="button" className="secondary" onClick={() => void onComplete()}>{tr("Done")}</button>}>
+      {error && <p className="form-error" role="alert">{uiError(error)}</p>}
+      {guestsQuery.error && <p className="form-error" role="alert">{uiError(getSupabaseError(guestsQuery.error))}</p>}
       {guestsQuery.isPending ? <SkeletonCard lines={3} /> : (guestsQuery.data ?? []).length === 0 ? (
-        <EmptyState title="No guests" />
+        <EmptyState title={tr("No guests")} />
       ) : (
         <ul className="stay-guest-list">
           {(guestsQuery.data ?? []).map((g) => (
             <li key={g.stay_guest_id} className={g.checked_out_at ? 'is-closed' : ''}>
-              <div><b>{g.full_name}</b>{g.is_primary && <span className="status-pill" data-tone="positive">Primary</span>}{g.checked_out_at && <span className="status-pill" data-tone="neutral">Checked out</span>}
-                <small>{[g.citizenship,g.gender,g.id_type&&g.id_number?`${g.id_type} ${g.id_number}`:null,g.relationship].filter(Boolean).join(' · ')}</small>
-                <small>{g.phone ?? 'No phone'}{g.email ? ` · ${g.email}` : ''}</small>
-                <small>In {new Date(g.checked_in_at).toLocaleString()}{g.checked_out_at ? ` → out ${new Date(g.checked_out_at).toLocaleString()}` : ''}</small>
+              <div><b>{g.full_name}</b>{g.is_primary && <span className="status-pill" data-tone="positive">{tr("Primary")}</span>}{g.checked_out_at && <span className="status-pill" data-tone="neutral">{tr("Checked out")}</span>}
+                <small>{[g.citizenship,tr(g.gender),g.id_type&&g.id_number?`${tr(g.id_type)} ${g.id_number}`:null,tr(g.relationship)].filter(Boolean).join(' · ')}</small>
+                <small>{g.phone ?? tr("No phone")}{g.email ? ` · ${g.email}` : ''}</small>
+                <small>{tr("In") + " "}{new Date(g.checked_in_at).toLocaleString()}{g.checked_out_at ? ` → out ${new Date(g.checked_out_at).toLocaleString()}` : ''}</small>
               </div>
               {!g.checked_out_at && (
                 <div className="stay-guest-actions">
-                  {!g.is_primary && <button type="button" className="secondary" disabled={busy} onClick={() => void makePrimary(g.guest_id)}>Make primary</button>}
-                  <button type="button" disabled={busy} onClick={() => void checkoutOne(g.stay_guest_id)}>Check out</button>
+                  {!g.is_primary && <button type="button" className="secondary" disabled={busy} onClick={() => void makePrimary(g.guest_id)}>{tr("Make primary")}</button>}
+                  <button type="button" disabled={busy} onClick={() => void checkoutOne(g.stay_guest_id)}>{tr("Check out")}</button>
                 </div>
               )}
             </li>
@@ -585,18 +591,18 @@ export function StayGuestsDrawer({ room, stayId, onClose, onComplete }: {
         </ul>
       )}
 
-      <fieldset className="guest-card"><legend>Add accompanying guest</legend>
+      <fieldset className="guest-card"><legend>{tr("Add accompanying guest")}</legend>
         <form className="form-grid" onSubmit={(e) => void addGuest(e)}>
-          <TextField name="full_name" label="Full name" required />
-          <TextField name="phone" type="tel" label="Mobile number" required placeholder="+255 …" />
-          <SelectField name="id_type" label="ID type" options={[...ID_TYPES]} />
-          <TextField name="id_number" label="ID number" required />
-          <CountryCodeSelect name="citizenship_iso" label="Citizenship" required />
-          <CountryCodeSelect name="residence_iso" label="Country of residence" required />
-          <TextField name="email" type="email" label="Email (optional)" />
-          <TextField name="relationship" label="Relationship to primary" placeholder="e.g. Spouse" />
-          <TextField name="guardian_contact" type="tel" label="Guardian contact (optional)" placeholder="+255 …" />
-          <SubmitButton busy={busy} className="primary" idle="Add guest" pending="Adding…" />
+          <TextField name="full_name" label={tr("Full name")} required />
+          <TextField name="phone" type="tel" label={tr("Mobile number")} required placeholder="+255 …" />
+          <SelectField name="id_type" label={tr("ID type")} options={[...ID_TYPES]} />
+          <TextField name="id_number" label={tr("ID number")} required />
+          <CountryCodeSelect name="citizenship_iso" label={tr("Citizenship")} required />
+          <CountryCodeSelect name="residence_iso" label={tr("Country of residence")} required />
+          <TextField name="email" type="email" label={tr("Email (optional)")} />
+          <TextField name="relationship" label={tr("Relationship to primary")} placeholder={tr("e.g. Spouse")} />
+          <TextField name="guardian_contact" type="tel" label={tr("Guardian contact (optional)")} placeholder="+255 …" />
+          <SubmitButton busy={busy} className="primary" idle={tr("Add guest")} pending={tr("Adding…")} />
         </form>
       </fieldset>
     </Drawer>
@@ -613,6 +619,7 @@ type GuestRow = {
 }
 
 export function GuestRegisterPage({ lodgeId }: { lodgeId: string }) {
+  useUiLanguage()
   const [query, setQuery] = useState('')
   const [activeOnly, setActiveOnly] = useState<string>('')
   const [page, setPage] = useState(0)
@@ -635,33 +642,33 @@ export function GuestRegisterPage({ lodgeId }: { lodgeId: string }) {
   })
   return (
     <>
-      <div className="section-heading"><div><h2>Guest register</h2></div></div>
+      <div className="section-heading"><div><h2>{tr("Guest register")}</h2></div></div>
       <article className="panel">
         <div className="form-grid">
-          <TextField label="Search name, mobile or ID" value={query} onChange={(e) => { setQuery(e.target.value); setPage(0) }} placeholder="e.g. Amina or +255…" />
+          <TextField label={tr("Search name, mobile or ID")} value={query} onChange={(e) => { setQuery(e.target.value); setPage(0) }} placeholder={tr("e.g. Amina or +255…")} />
           <div className="field">
-            <label>Status</label>
+            <label>{tr("Status")}</label>
             <select value={activeOnly} onChange={(e) => { setActiveOnly(e.target.value); setPage(0) }}>
-              <option value="">All</option>
-              <option value="true">Active stays only</option>
-              <option value="false">Historical only</option>
+              <option value="">{tr("All")}</option>
+              <option value="true">{tr("Active stays only")}</option>
+              <option value="false">{tr("Historical only")}</option>
             </select>
           </div>
         </div>
-        {guestsQuery.error && <p className="form-error" role="alert">{getSupabaseError(guestsQuery.error)}</p>}
+        {guestsQuery.error && <p className="form-error" role="alert">{uiError(getSupabaseError(guestsQuery.error))}</p>}
         {guestsQuery.isPending ? <SkeletonTable columns={7} /> : (guestsQuery.data ?? []).length === 0 ? (
-          <EmptyState title="No guests found" description="Adjust the search or status filter." />
+          <EmptyState title={tr("No guests found")} description={tr("Adjust the search or status filter.")} />
         ) : (
           <div className="table-wrap"><table>
-            <thead><tr><th>Name</th><th>Mobile</th><th>Citizenship</th><th>Room</th><th>Role</th><th>Status</th><th>Arrival</th></tr></thead>
+            <thead><tr><th>{tr("Name")}</th><th>{tr("Mobile")}</th><th>{tr("Citizenship")}</th><th>{tr("Room")}</th><th>{tr("Role")}</th><th>{tr("Status")}</th><th>{tr("Arrival")}</th></tr></thead>
             <tbody>
               {(guestsQuery.data ?? []).map((g) => (
                 <tr key={g.id + g.created_at}>
-                  <td><b>{g.full_name}</b><small>{g.id_type&&g.id_number?`${g.id_type} ${g.id_number}`:'Accompanying guest'}</small></td>
+                  <td><b>{g.full_name}</b><small>{g.id_type&&g.id_number?`${tr(g.id_type)} ${g.id_number}`:tr("Accompanying guest")}</small></td>
                   <td>{g.phone ?? '—'}</td>
                   <td>{g.citizenship ?? '—'}</td>
                   <td>{g.room_number ?? '—'}</td>
-                  <td>{g.is_primary ? 'Primary' : 'Accompanying'}</td>
+                  <td>{g.is_primary ? tr("Primary") : tr("Accompanying")}</td>
                   <td><StatusPill value={g.is_active ? 'Active' : 'Checked out'} /></td>
                   <td>{new Date(g.created_at).toLocaleDateString()}</td>
                 </tr>
@@ -670,9 +677,9 @@ export function GuestRegisterPage({ lodgeId }: { lodgeId: string }) {
           </table></div>
         )}
         <div className="pager">
-          <button type="button" className="secondary" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>Previous</button>
-          <span>Page {page + 1}</span>
-          <button type="button" className="secondary" disabled={(guestsQuery.data ?? []).length < pageSize} onClick={() => setPage((p) => p + 1)}>Next</button>
+          <button type="button" className="secondary" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>{tr("Previous")}</button>
+          <span>{tr("Page") + " "}{page + 1}</span>
+          <button type="button" className="secondary" disabled={(guestsQuery.data ?? []).length < pageSize} onClick={() => setPage((p) => p + 1)}>{tr("Next")}</button>
         </div>
       </article>
     </>
@@ -691,6 +698,7 @@ type CollectionRow = {
 }
 
 export function PaymentCollectionPage({ lodgeId }: { lodgeId: string }) {
+  useUiLanguage()
   const queryClient = useQueryClient()
   const [collect, setCollect] = useState<CollectionRow | null>(null)
   const [history, setHistory] = useState<CollectionRow | null>(null)
@@ -710,38 +718,38 @@ export function PaymentCollectionPage({ lodgeId }: { lodgeId: string }) {
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['reception-payment-collection', lodgeId] })
   return (
     <>
-      <div className="section-heading"><div><h2>Payment collection</h2></div></div>
-      {collectionQuery.error && <p className="form-error" role="alert">{getSupabaseError(collectionQuery.error)}</p>}
+      <div className="section-heading"><div><h2>{tr("Payment collection")}</h2></div></div>
+      {collectionQuery.error && <p className="form-error" role="alert">{uiError(getSupabaseError(collectionQuery.error))}</p>}
       {summary && (
         <div className="kpi-grid">
-          <Kpi label="Total outstanding" value={formatTZS(summary.total_outstanding * 100)} tone="warning" />
-          <Kpi label="Total collected" value={formatTZS(summary.total_collected * 100)} tone="positive" />
-          <Kpi label="Unpaid stays" value={String(summary.unpaid)} />
-          <Kpi label="Partial" value={String(summary.partial)} />
-          <Kpi label="Fully paid" value={String(summary.fully_paid)} />
-          <Kpi label="Overpayment exceptions" value={String(summary.overpaid)} tone="negative" />
+          <Kpi label={tr("Total outstanding")} value={formatTZS(summary.total_outstanding * 100)} tone="warning" />
+          <Kpi label={tr("Total collected")} value={formatTZS(summary.total_collected * 100)} tone="positive" />
+          <Kpi label={tr("Unpaid stays")} value={String(summary.unpaid)} />
+          <Kpi label={tr("Partial")} value={String(summary.partial)} />
+          <Kpi label={tr("Fully paid")} value={String(summary.fully_paid)} />
+          <Kpi label={tr("Overpayment exceptions")} value={String(summary.overpaid)} tone="negative" />
         </div>
       )}
       <article className="panel">
-        <h3>Stays with outstanding balances</h3>
+        <h3>{tr("Stays with outstanding balances")}</h3>
         {collectionQuery.isPending ? <SkeletonTable columns={7} /> : (collectionQuery.data?.rows ?? []).length === 0 ? (
-          <EmptyState title="Nothing to collect" />
+          <EmptyState title={tr("Nothing to collect")} />
         ) : (
           <div className="table-wrap"><table>
-            <thead><tr><th>Room</th><th>Primary guest</th><th>Stay</th><th>Booked</th><th>Paid</th><th>Outstanding</th><th>Status</th><th></th></tr></thead>
+            <thead><tr><th>{tr("Room")}</th><th>{tr("Primary guest")}</th><th>{tr("Stay")}</th><th>{tr("Booked")}</th><th>{tr("Paid")}</th><th>{tr("Outstanding")}</th><th>{tr("Status")}</th><th></th></tr></thead>
             <tbody>
               {(collectionQuery.data?.rows ?? []).map((r) => (
                 <tr key={r.stay_id}>
                   <td>{r.room_number ?? '—'}</td>
-                  <td>{r.primary_guest ?? 'Restricted'}</td>
+                  <td>{r.primary_guest ?? tr("Restricted")}</td>
                   <td><span title={r.stay_id}>{r.stay_id.slice(0, 8)}</span></td>
                   <td>{formatTZS(r.booked * 100)}</td>
                   <td>{formatTZS(r.paid * 100)}</td>
                   <td>{formatTZS(r.outstanding * 100)}</td>
                   <td><StatusPill value={r.status} /></td>
                   <td className="row-actions">
-                    <button type="button" className="secondary" onClick={() => setHistory(r)}>History</button>
-                    <button type="button" disabled={r.status === 'FULLY_PAID'} onClick={() => setCollect(r)}>Collect</button>
+                    <button type="button" className="secondary" onClick={() => setHistory(r)}>{tr("History")}</button>
+                    <button type="button" disabled={r.status === 'FULLY_PAID'} onClick={() => setCollect(r)}>{tr("Collect")}</button>
                   </td>
                 </tr>
               ))}
@@ -749,9 +757,9 @@ export function PaymentCollectionPage({ lodgeId }: { lodgeId: string }) {
           </table></div>
         )}
         <div className="pager">
-          <button type="button" className="secondary" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>Previous</button>
-          <span>Page {page + 1}</span>
-          <button type="button" className="secondary" disabled={(collectionQuery.data?.rows ?? []).length < pageSize} onClick={() => setPage((p) => p + 1)}>Next</button>
+          <button type="button" className="secondary" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>{tr("Previous")}</button>
+          <span>{tr("Page") + " "}{page + 1}</span>
+          <button type="button" className="secondary" disabled={(collectionQuery.data?.rows ?? []).length < pageSize} onClick={() => setPage((p) => p + 1)}>{tr("Next")}</button>
         </div>
       </article>
       {collect && <CollectPaymentDrawer row={collect} onClose={() => setCollect(null)} onDone={async () => { setCollect(null); await refresh() }} />}
@@ -763,6 +771,7 @@ export function PaymentCollectionPage({ lodgeId }: { lodgeId: string }) {
 function CollectPaymentDrawer({ row, onClose, onDone }: {
   row: CollectionRow; onClose: () => void; onDone: () => Promise<void>
 }) {
+  useUiLanguage()
   const requestId = useRef(crypto.randomUUID())
   const receiptRequestId = useRef(crypto.randomUUID())
   const [amount, setAmount] = useState(row.outstanding)
@@ -800,28 +809,28 @@ function CollectPaymentDrawer({ row, onClose, onDone }: {
   }
 
   return (
-    <Drawer eyebrow={`Stay ${row.stay_id.slice(0, 8)} · Outstanding ${formatTZS(row.outstanding * 100)}`}
-      title="Collect payment" onClose={onClose}
-      footer={receiptCode ? <button type="button" className="primary" onClick={onClose}>Done</button> : <>
-        <button type="button" className="secondary" onClick={onClose}>Cancel</button>
-        <SubmitButton busy={busy} form="collect-form" className="primary" idle="Confirm payment" pending="Saving…" />
+    <Drawer eyebrow={`${tr("Stay")} ${row.stay_id.slice(0, 8)} · ${tr("Outstanding")} ${formatTZS(row.outstanding * 100)}`}
+      title={tr("Collect payment")} onClose={onClose}
+      footer={receiptCode ? <button type="button" className="primary" onClick={onClose}>{tr("Done")}</button> : <>
+        <button type="button" className="secondary" onClick={onClose}>{tr("Cancel")}</button>
+        <SubmitButton busy={busy} form="collect-form" className="primary" idle={tr("Confirm payment")} pending={tr("Saving…")} />
       </>}>
       {receiptCode ? (
         <div className="receipt-issued">
           <ReceiptText size={28} />
-          <h3>Payment recorded</h3>
-          <p>Internal receipt {receiptCode.slice(0, 8)} was issued.</p>
-          <p className="field-hint">INTERNAL RECEIPT — NOT AN OFFICIAL TRA FISCAL RECEIPT</p>
+          <h3>{tr("Payment recorded")}</h3>
+          <p>{tr("Internal receipt") + " "}{receiptCode.slice(0, 8)}{" " + tr("was issued.")}</p>
+          <p className="field-hint">{tr("INTERNAL RECEIPT — NOT AN OFFICIAL TRA FISCAL RECEIPT")}</p>
         </div>
       ) : (
         <form id="collect-form" className="form-grid" onSubmit={(e) => void submit(e)}>
-          <TextField label="Stay reference" value={row.stay_id} readOnly />
-          <TextField label="Outstanding (TZS)" value={row.outstanding} readOnly />
-          <TextField type="number" min={1} step={1} label="Amount (TZS)" value={amount} onChange={(e) => setAmount(Number(e.target.value))} />
-          <SelectField label="Payment method" options={[...PAYMENT_METHODS]} value={method} onChange={(e) => setMethod(e.target.value)} />
-          <TextField label="External transaction reference (optional)" value={externalRef} onChange={(e) => setExternalRef(e.target.value)} placeholder="M-Pesa confirmation code" />
-          {error && <p className="form-error" role="alert">{error}</p>}
-          <p className="field-hint">Verify actual mobile-money funds before recording a payment.</p>
+          <TextField label={tr("Stay reference")} value={row.stay_id} readOnly />
+          <TextField label={tr("Outstanding (TZS)")} value={row.outstanding} readOnly />
+          <TextField type="number" min={1} step={1} label={tr("Amount (TZS)")} value={amount} onChange={(e) => setAmount(Number(e.target.value))} />
+          <SelectField label={tr("Payment method")} options={[...PAYMENT_METHODS]} value={method} onChange={(e) => setMethod(e.target.value)} />
+          <TextField label={tr("External transaction reference (optional)")} value={externalRef} onChange={(e) => setExternalRef(e.target.value)} placeholder={tr("M-Pesa confirmation code")} />
+          {error && <p className="form-error" role="alert">{uiError(error)}</p>}
+          <p className="field-hint">{tr("Verify actual mobile-money funds before recording a payment.")}</p>
         </form>
       )}
     </Drawer>
@@ -831,6 +840,7 @@ function CollectPaymentDrawer({ row, onClose, onDone }: {
 function PaymentHistoryDrawer({ row, lodgeId, onClose }: {
   row: CollectionRow; lodgeId: string; onClose: () => void
 }) {
+  useUiLanguage()
   const historyQuery = useQuery({
     queryKey: ['payment-history', row.stay_id],
     enabled: Boolean(supabase),
@@ -842,27 +852,27 @@ function PaymentHistoryDrawer({ row, lodgeId, onClose }: {
     }
   })
   return (
-    <Drawer eyebrow={`Room ${row.room_number ?? '—'}`} title="Payment history" onClose={onClose}
-      footer={<button type="button" className="secondary" onClick={onClose}>Close</button>}>
-      {historyQuery.error && <p className="form-error" role="alert">{getSupabaseError(historyQuery.error)}</p>}
+    <Drawer eyebrow={`${tr("Room")} ${row.room_number ?? '—'}`} title={tr("Payment history")} onClose={onClose}
+      footer={<button type="button" className="secondary" onClick={onClose}>{tr("Close")}</button>}>
+      {historyQuery.error && <p className="form-error" role="alert">{uiError(getSupabaseError(historyQuery.error))}</p>}
       {historyQuery.isPending ? <SkeletonTable columns={4} /> : (historyQuery.data ?? []).length === 0 ? (
-        <EmptyState title="No payments" />
+        <EmptyState title={tr("No payments")} />
       ) : (
         <div className="table-wrap"><table>
-          <thead><tr><th>Amount</th><th>Method</th><th>Received</th><th>Receipt</th></tr></thead>
+          <thead><tr><th>{tr("Amount")}</th><th>{tr("Method")}</th><th>{tr("Received")}</th><th>{tr("Receipt")}</th></tr></thead>
           <tbody>
             {(historyQuery.data ?? []).map((p) => (
               <tr key={p.payment_id}>
                 <td>{formatTZS(p.amount * 100)}</td>
-                <td>{p.method}</td>
+                <td>{tr(p.method)}</td>
                 <td>{new Date(p.received_at).toLocaleString()}</td>
-                <td>{p.receipt_id ? 'Issued' : '—'}</td>
+                <td>{p.receipt_id ? tr("Issued") : '—'}</td>
               </tr>
             ))}
           </tbody>
         </table></div>
       )}
-      <p className="field-hint">Booked value {formatTZS(row.booked * 100)} · Paid {formatTZS(row.paid * 100)} · Outstanding {formatTZS(row.outstanding * 100)}</p>
+      <p className="field-hint">{tr("Booked value") + " "}{formatTZS(row.booked * 100)}{" " + tr("· Paid") + " "}{formatTZS(row.paid * 100)}{" " + tr("· Outstanding") + " "}{formatTZS(row.outstanding * 100)}</p>
       {lodgeId && null}
     </Drawer>
   )
@@ -871,6 +881,7 @@ function PaymentHistoryDrawer({ row, lodgeId, onClose }: {
 /* ------------------------------ Receipts ------------------------------ */
 
 export function ReceiptsPage({ lodgeId }: { lodgeId: string }) {
+  useUiLanguage()
   const [selected, setSelected] = useState<string | null>(null)
   const listQuery = useQuery({
     queryKey: ['reception-receipts', lodgeId],
@@ -886,13 +897,13 @@ export function ReceiptsPage({ lodgeId }: { lodgeId: string }) {
   })
   return (
     <>
-      <div className="section-heading"><div><h2>Internal receipts</h2></div></div>
-      {listQuery.error && <p className="form-error" role="alert">{getSupabaseError(listQuery.error)}</p>}
+      <div className="section-heading"><div><h2>{tr("Internal receipts")}</h2></div></div>
+      {listQuery.error && <p className="form-error" role="alert">{uiError(getSupabaseError(listQuery.error))}</p>}
       {listQuery.isPending ? <SkeletonTable columns={6} /> : (listQuery.data ?? []).length === 0 ? (
-        <EmptyState title="No receipts yet" />
+        <EmptyState title={tr("No receipts yet")} />
       ) : (
         <article className="panel"><div className="table-wrap"><table>
-          <thead><tr><th>Receipt</th><th>Guest</th><th>Amount</th><th>Method</th><th>Issued</th><th></th></tr></thead>
+          <thead><tr><th>{tr("Receipt")}</th><th>{tr("Guest")}</th><th>{tr("Amount")}</th><th>{tr("Method")}</th><th>{tr("Issued")}</th><th></th></tr></thead>
           <tbody>
             {(listQuery.data ?? []).map((r) => (
               <tr key={r.id}>
@@ -901,7 +912,7 @@ export function ReceiptsPage({ lodgeId }: { lodgeId: string }) {
                 <td>{r.amount_snapshot != null ? formatTZS(Number(r.amount_snapshot) * 100) : '—'}</td>
                 <td>{r.method_snapshot ?? '—'}</td>
                 <td>{new Date(r.created_at).toLocaleString()}</td>
-                <td><button type="button" className="secondary" onClick={() => setSelected(r.id)}>View</button></td>
+                <td><button type="button" className="secondary" onClick={() => setSelected(r.id)}>{tr("View")}</button></td>
               </tr>
             ))}
           </tbody>
@@ -922,6 +933,7 @@ type ReceiptDetail = {
 }
 
 function ReceiptDetailDrawer({ receiptId, onClose }: { receiptId: string; onClose: () => void }) {
+  useUiLanguage()
   const detailQuery = useQuery({
     queryKey: ['receipt-detail', receiptId],
     enabled: Boolean(supabase && receiptId),
@@ -934,27 +946,27 @@ function ReceiptDetailDrawer({ receiptId, onClose }: { receiptId: string; onClos
   })
   const d = detailQuery.data
   return (
-    <Drawer eyebrow="Internal receipt" title={d?.receipt_code ?? 'Receipt'} onClose={onClose}
+    <Drawer eyebrow={tr("Internal receipt")} title={d?.receipt_code ?? tr("Receipt")} onClose={onClose}
       footer={<>
-        <button type="button" className="secondary" onClick={() => window.print()}><Printer size={16} /> Reprint</button>
-        <button type="button" className="primary" onClick={onClose}>Close</button>
+        <button type="button" className="secondary" onClick={() => window.print()}><Printer size={16} />{" " + tr("Reprint")}</button>
+        <button type="button" className="primary" onClick={onClose}>{tr("Close")}</button>
       </>}>
-      {detailQuery.error && <p className="form-error" role="alert">{getSupabaseError(detailQuery.error)}</p>}
+      {detailQuery.error && <p className="form-error" role="alert">{uiError(getSupabaseError(detailQuery.error))}</p>}
       {detailQuery.isPending || !d ? <SkeletonCard lines={6} /> : (
         <dl className="receipt-detail">
-          <div><dt>Classification</dt><dd>{d.classification}</dd></div>
-          <div><dt>Guest</dt><dd>{d.guest_name ?? '—'}</dd></div>
-          <div><dt>Room</dt><dd>{d.room_number ?? '—'}</dd></div>
-          <div><dt>Amount paid</dt><dd>{d.amount != null ? formatTZS(d.amount * 100) : '—'}</dd></div>
-          <div><dt>Method</dt><dd>{d.method ?? '—'}</dd></div>
-          <div><dt>Rate × nights</dt><dd>{d.rate != null && d.nights != null ? `${formatTZS(d.rate * 100)} × ${d.nights}` : '—'}</dd></div>
-          <div><dt>Stay</dt><dd>{d.check_in && d.expected_out ? `${new Date(d.check_in).toLocaleDateString()} → ${new Date(d.expected_out).toLocaleDateString()}` : '—'}</dd></div>
-          <div><dt>Total paid at issuance</dt><dd>{d.total_paid_at_issuance != null ? formatTZS(d.total_paid_at_issuance * 100) : '—'}</dd></div>
-          <div><dt>Outstanding at issuance</dt><dd>{d.outstanding_at_issuance != null ? formatTZS(d.outstanding_at_issuance * 100) : '—'}</dd></div>
-          <div><dt>Issued</dt><dd>{new Date(d.created_at).toLocaleString()}</dd></div>
+          <div><dt>{tr("Classification")}</dt><dd>{tr(d.classification==='INTERNAL_ONLY'?'Internal only':d.classification)}</dd></div>
+          <div><dt>{tr("Guest")}</dt><dd>{d.guest_name ?? '—'}</dd></div>
+          <div><dt>{tr("Room")}</dt><dd>{d.room_number ?? '—'}</dd></div>
+          <div><dt>{tr("Amount paid")}</dt><dd>{d.amount != null ? formatTZS(d.amount * 100) : '—'}</dd></div>
+          <div><dt>{tr("Method")}</dt><dd>{d.method ? tr(d.method) : '—'}</dd></div>
+          <div><dt>{tr("Rate × nights")}</dt><dd>{d.rate != null && d.nights != null ? `${formatTZS(d.rate * 100)} × ${d.nights}` : '—'}</dd></div>
+          <div><dt>{tr("Stay")}</dt><dd>{d.check_in && d.expected_out ? `${new Date(d.check_in).toLocaleDateString()} → ${new Date(d.expected_out).toLocaleDateString()}` : '—'}</dd></div>
+          <div><dt>{tr("Total paid at issuance")}</dt><dd>{d.total_paid_at_issuance != null ? formatTZS(d.total_paid_at_issuance * 100) : '—'}</dd></div>
+          <div><dt>{tr("Outstanding at issuance")}</dt><dd>{d.outstanding_at_issuance != null ? formatTZS(d.outstanding_at_issuance * 100) : '—'}</dd></div>
+          <div><dt>{tr("Issued")}</dt><dd>{new Date(d.created_at).toLocaleString()}</dd></div>
         </dl>
       )}
-      <p className="warning-text">{d?.note ?? 'INTERNAL RECEIPT — NOT AN OFFICIAL TRA FISCAL RECEIPT'}</p>
+      <p className="warning-text">{d?.note ?? tr("INTERNAL RECEIPT — NOT AN OFFICIAL TRA FISCAL RECEIPT")}</p>
     </Drawer>
   )
 }

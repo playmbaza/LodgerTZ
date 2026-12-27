@@ -1,14 +1,15 @@
+import { tr, useUiLanguage, uiError } from "../lib/i18n"
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BarChart3, BedDouble, Building2, ClipboardCheck, DollarSign, Globe2, LayoutDashboard, LogOut, Menu, Moon, ReceiptText, ShieldAlert, Sun, Users, WalletCards, X } from 'lucide-react'
+import { BarChart3, BedDouble, Building2, ClipboardCheck, DollarSign, LayoutDashboard, LogOut, Menu, Moon, ReceiptText, ShieldAlert, Sun, Users, WalletCards, X } from 'lucide-react'
+import { useLodgeLiveSync } from '../lib/liveSync'
 import { useAppStore } from '../stores/appStore'
 import type { Role } from '../types'
 import { fetchAuthProfile, getSupabaseError, isSupabaseConfigured, supabase } from '../lib/supabase'
 import { ShellSkeleton } from '../components/Skeleton'
 import { AuthLayout } from '../components/AuthLayout'
-import { Brand, SiteFooter } from '../components/Brand'
+import { Brand, SiteFooter, LanguageSwitch } from '../components/Brand'
 import { PasswordField, SubmitButton, TextField } from '../components/FormField'
 
 const GuestHome = lazy(() => import('./guest/GuestHome').then((module) => ({ default: module.GuestHome })))
@@ -38,7 +39,7 @@ const roleLinks: Record<Role, { label: string; to: string; icon: typeof LayoutDa
     ['Payments', '/reception/payments', WalletCards], ['Receipts', '/reception/receipts', ReceiptText], ['Shift', '/reception/shift', DollarSign]
   ].map(([label, to, icon]) => ({ label: String(label), to: String(to), icon: icon as typeof LayoutDashboard })),
   LODGE_OWNER: [
-    ['Dashboard', '/owner/dashboard', LayoutDashboard], ['Lodges', '/owner/lodges', Building2], ['Rooms', '/owner/rooms', BedDouble],
+    ['Dashboard', '/owner/dashboard', LayoutDashboard], ['Lodges', '/owner/lodges', Building2], ['Guest requests','/owner/guest-requests',ClipboardCheck], ['Rooms', '/owner/rooms', BedDouble],
     ['Guest ledger', '/owner/guest-ledger', Users], ['Revenue & reports', '/owner/revenue', BarChart3],
     ['Receptionists', '/owner/staff', Users], ['Guest QR', '/owner/guest-qr', ReceiptText], ['Settings', '/owner/settings', Building2]
   ].map(([label, to, icon]) => ({ label: String(label), to: String(to), icon: icon as typeof LayoutDashboard }))
@@ -47,6 +48,7 @@ const roleLinks: Record<Role, { label: string; to: string; icon: typeof LayoutDa
 const roleHome: Record<Role, string> = { RECEPTIONIST: '/reception/dashboard', LODGE_OWNER: '/owner/dashboard' }
 
 function LoginPage() {
+  useUiLanguage()
   const setAuthenticatedProfile = useAppStore((s) => s.setAuthenticatedProfile)
   const authError = useAppStore((s) => s.authError)
   const setAuthError = useAppStore((s) => s.setAuthError)
@@ -145,42 +147,43 @@ function LoginPage() {
 
   return (
     <AuthLayout
-      title="Sign in"
-      description="Owner and reception access"
-      footer={<><Link to="/">Back to guest home</Link><p>New lodge owner? <Link to="/register">Create your account</Link></p></>}
+      title={tr("Sign in")}
+      description={tr("Owner and reception access")}
+      footer={<><Link to="/">{tr("Back to guest home")}</Link><p>{tr("New lodge owner?") + " "}<Link to="/register">{tr("Create your account")}</Link></p></>}
     >
-      {!isSupabaseConfigured && <p className="form-error" role="alert">Authentication is not configured. Check the connection settings.</p>}
+      {!isSupabaseConfigured && <p className="form-error" role="alert">{tr("Authentication is not configured. Check the connection settings.")}</p>}
       <form className="auth-form" onSubmit={signIn} noValidate>
         <TextField
           name="identifier"
-          label="Email, login ID or phone"
+          label={tr("Email, login ID or phone")}
           type="text"
           autoComplete="username"
-          placeholder="Email or staff / owner ID"
+          placeholder={tr("Email or staff / owner ID")}
           value={identifier}
           onChange={(event) => { setIdentifier(event.target.value); if (fieldErrors.identifier) setFieldErrors((prev) => ({ ...prev, identifier: undefined })) }}
           onBlur={(event) => setFieldErrors((prev) => ({ ...prev, identifier: event.target.value.trim() ? undefined : 'Enter your email, login ID or phone number.' }))}
-          error={fieldErrors.identifier}
+          error={tr(fieldErrors.identifier)}
         />
         <PasswordField
           name="password"
-          label="Password"
+          label={tr("Password")}
           autoComplete="current-password"
-          placeholder="Enter password"
+          placeholder={tr("Enter password")}
           onBlur={(event) => setFieldErrors((prev) => ({ ...prev, password: event.target.value ? undefined : 'Enter your password.' }))}
-          error={fieldErrors.password}
+          error={tr(fieldErrors.password)}
         />
         <div className="login-options">
-          <button type="button" className="link-button" onClick={() => void sendPasswordReset()}>Forgot password?</button>
+          <button type="button" className="link-button" onClick={() => void sendPasswordReset()}>{tr("Forgot password?")}</button>
         </div>
-        <SubmitButton busy={busy} disabled={!isSupabaseConfigured} idle="Sign in" pending="Signing in…" />
+        <SubmitButton busy={busy} disabled={!isSupabaseConfigured} idle={tr("Sign in")} pending={tr("Signing in…")} />
       </form>
-      {(error || authError) && <p className="form-error" role="alert">{error || authError}</p>}
+      {(error || authError) && <p className="form-error" role="alert">{uiError(error || authError)}</p>}
     </AuthLayout>
   )
 }
 
 function ProtectedLayout({ allowed }: { allowed: Role[] }) {
+  useUiLanguage()
   const role = useAppStore((s) => s.role)
   const accountStatus = useAppStore((s) => s.accountStatus)
   const lodgeId = useAppStore((s) => s.lodgeId)
@@ -193,7 +196,7 @@ function ProtectedLayout({ allowed }: { allowed: Role[] }) {
   const location = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
   const [dark, setDark] = useState(localStorage.getItem('ll-theme') === 'dark')
-  const { i18n } = useTranslation()
+  const live = useLodgeLiveSync(lodgeId,Boolean(authReady && role && accountStatus==='ACTIVE'))
   const setProfile = useAppStore(state => state.setAuthenticatedProfile)
   const [switching, setSwitching] = useState(false)
   const identity = useQuery({
@@ -248,29 +251,30 @@ function ProtectedLayout({ allowed }: { allowed: Role[] }) {
 
   return (
     <div className="app-shell">
-      {menuOpen && <button className="backdrop" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
+      {menuOpen && <button className="backdrop" aria-label={tr("Close navigation")} onClick={() => setMenuOpen(false)} />}
       <aside className={menuOpen ? 'sidebar open' : 'sidebar'}>
-        <div className="sidebar-brand"><Brand /><button className="icon-button close-menu" aria-label="Close navigation menu" onClick={() => setMenuOpen(false)}><X size={18} /></button></div>
-        <nav aria-label="Workspace navigation">{links.map(({ label, to, icon: Icon }) => <button key={to} className={location.pathname === to ? 'nav-link active' : 'nav-link'} aria-current={location.pathname === to ? 'page' : undefined} onClick={() => { navigate(to); setMenuOpen(false) }}><Icon size={19} aria-hidden="true" /><span>{label}</span></button>)}</nav>
+        <div className="sidebar-brand"><Brand /><button className="icon-button close-menu" aria-label={tr("Close navigation menu")} onClick={() => setMenuOpen(false)}><X size={18} /></button></div>
+        <nav aria-label={tr("Workspace navigation")}>{links.map(({ label, to, icon: Icon }) => <button key={to} className={location.pathname === to ? 'nav-link active' : 'nav-link'} aria-current={location.pathname === to ? 'page' : undefined} onClick={() => { navigate(to); setMenuOpen(false) }}><Icon size={19} aria-hidden="true" /><span>{tr(label)}</span></button>)}</nav>
       </aside>
       <main className="workspace">
         <header className="topbar">
-          <button className="icon-button menu-button" aria-label="Open navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}><Menu size={20} /></button>
-          <div><p className="eyebrow">{role === 'LODGE_OWNER' ? 'Owner' : 'Reception'}</p><h1>{title}</h1></div>
+          <button className="icon-button menu-button" aria-label={tr("Open navigation")} aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}><Menu size={20} /></button>
+          <div><p className="eyebrow">{role === 'LODGE_OWNER' ? tr("Owner") : tr("Reception")}</p><h1>{tr(title)}</h1></div>
           <div className="top-actions">
-            <button className="icon-button" title="Change language" onClick={() => { const lang = i18n.language === 'sw' ? 'en' : 'sw'; i18n.changeLanguage(lang); localStorage.setItem('ll-language', lang) }}><Globe2 size={18} /></button>
-            <button className="icon-button" title="Toggle theme" onClick={() => { setDark((value) => { localStorage.setItem('ll-theme', value ? 'light' : 'dark'); return !value }) }}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button>
-            <button className="logout-button" aria-label="Log out" onClick={() => void doLogout()}><LogOut size={17} /><span>Log out</span></button>
+            <LanguageSwitch />
+            <button className="icon-button" title={tr("Toggle theme")} onClick={() => { setDark((value) => { localStorage.setItem('ll-theme', value ? 'light' : 'dark'); return !value }) }}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button>
+            <button className="logout-button" aria-label={tr("Log out")} onClick={() => void doLogout()}><LogOut size={17} /><span>{tr("Log out")}</span></button>
           </div>
         </header>
         <div className="workspace-content">
         <div className="workspace-identity">
-          {role === 'LODGE_OWNER' && (lodgeOptions.data?.length ?? 0)>1 ? <label className="workspace-lodge-select">Lodge<select aria-label="Active lodge" value={lodgeId} disabled={switching} onChange={e=>void switchLodge(e.target.value)}>{(lodgeOptions.data??[]).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+          {role === 'LODGE_OWNER' && (lodgeOptions.data?.length ?? 0)>1 ? <label className="workspace-lodge-select">{tr("Lodge")}<select aria-label={tr("Active lodge")} value={lodgeId} disabled={switching} onChange={e=>void switchLodge(e.target.value)}>{(lodgeOptions.data??[]).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
             : <strong>{lodgeOptions.data?.find(l=>l.id===lodgeId)?.name ?? ''}</strong>}
-          {typeof identity.data==='string' && identity.data && <button type="button" className="secondary workspace-login-id" title="Copy login ID" onClick={()=>void navigator.clipboard.writeText(identity.data!).catch(()=>setAuthError('Could not copy login ID.'))}>{identity.data}</button>}
+          {typeof identity.data==='string' && identity.data && <button type="button" className="secondary workspace-login-id" title={tr("Copy login ID")} onClick={()=>void navigator.clipboard.writeText(identity.data!).catch(()=>setAuthError('Could not copy login ID.'))}>{identity.data}</button>}
         </div>
-        {role === 'RECEPTIONIST' && location.pathname !== '/reception/guest-requests' && <Suspense fallback={null}><GuestInboxAlert lodgeId={lodgeId} /></Suspense>}
-        {authError && <p className="form-error" role="alert">{authError}</p>}
+        {!live.online && <p className="form-error" role="status">{tr('Offline. Reconnect to update.')}</p>}
+        {location.pathname !== '/reception/guest-requests' && location.pathname !== '/owner/guest-requests' && <Suspense fallback={null}><GuestInboxAlert lodgeId={lodgeId} owner={role==='LODGE_OWNER'} /></Suspense>}
+        {authError && <p className="form-error" role="alert">{uiError(authError)}</p>}
         <Routes>
           <Route path="*" element={<PortalPage key={lodgeId} />} />
         </Routes>
@@ -328,7 +332,7 @@ function AuthSync() {
           logout()
         }
         const { error: signOutError } = await client.auth.signOut()
-        if (signOutError && active) setAuthError(`${getSupabaseError(error)} Sign out failed: ${signOutError.message}`)
+        if (signOutError && active) setAuthError(`${uiError(getSupabaseError(error))} Sign out failed: ${signOutError.message}`)
       } finally {
         if (active) setAuthReady(true)
       }
@@ -348,7 +352,7 @@ function AuthSync() {
       void synchronize(data.session)
     }).catch((error: unknown) => {
       if (!active) return
-      setAuthError(`Could not restore the Supabase session: ${getSupabaseError(error)}`)
+      setAuthError(`Could not restore the Supabase session: ${uiError(getSupabaseError(error))}`)
       logout()
       setAuthReady(true)
     })
@@ -381,11 +385,13 @@ function AuthSync() {
 
 
 function PortalPage() {
+  useUiLanguage()
   const role = useAppStore((s) => s.role)
   const lodgeId = useAppStore((s) => s.lodgeId)
   const location = useLocation()
   if (!role || !lodgeId) return <Navigate to="/login" replace />
   if (role === 'LODGE_OWNER') {
+    if (location.pathname === '/owner/guest-requests') return <GuestInbox lodgeId={lodgeId} owner />
     if (location.pathname === '/owner/guest-qr') return <GuestQRPanel lodgeId={lodgeId} owner />
     if (location.pathname === '/owner/staff') return <OwnerStaffPage />
     if (location.pathname === '/owner/lodges') return <OwnerLodgesPage />
@@ -407,10 +413,12 @@ function PortalPage() {
 
 
 function UnauthorizedPage() {
-  return <main className="error-page"><ShieldAlert size={40} /><h1>Unauthorized access</h1><p>Your role does not have permission to view this workspace.</p><a href="/login">Return to login</a><SiteFooter /></main>
+  useUiLanguage()
+  return <main className="error-page"><ShieldAlert size={40} /><h1>{tr("Unauthorized access")}</h1><p>{tr("Your role does not have permission to view this workspace.")}</p><a href="/login">{tr("Return to login")}</a><SiteFooter /></main>
 }
 
 export default function App() {
+  useUiLanguage()
   useEffect(() => {
     document.documentElement.classList.toggle('dark', localStorage.getItem('ll-theme') === 'dark')
   }, [])

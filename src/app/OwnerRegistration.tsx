@@ -1,3 +1,4 @@
+import { tr, useUiLanguage, uiError } from "../lib/i18n"
 import { JurisdictionFields } from '../components/JurisdictionFields'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -15,6 +16,7 @@ import { ArrowLeftRight, Check, CheckCircle2, Copy, KeyRound, Mail, Pencil, Plus
 const passwordPattern = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/
 
 export function SetPasswordPage() {
+  useUiLanguage()
   const navigate = useNavigate()
   const setAuthenticatedProfile = useAppStore((state) => state.setAuthenticatedProfile)
   const [busy, setBusy] = useState(false)
@@ -79,23 +81,23 @@ export function SetPasswordPage() {
 
   return (
     <AuthLayout
-      title="Set your password"
+      title={tr("Set your password")}
     >
-      {ready === null && <p className="auth-description" role="status">Checking your invitation…</p>}
-      {ready === false && <p className="form-error" role="alert">Open this page from a valid LodgeLedger invitation link.</p>}
+      {ready === null && <p className="auth-description" role="status">{tr("Checking your invitation…")}</p>}
+      {ready === false && <p className="form-error" role="alert">{tr("Open this page from a valid LodgeLedger invitation link.")}</p>}
       {ready === true && (
         <form className="auth-form" onSubmit={(event) => void submit(event)} noValidate>
           <PasswordField
             name="password"
-            label="New password"
+            label={tr("New password")}
             autoComplete="new-password"
-            hint="At least 8 characters, with uppercase, lowercase, and a number."
+            hint={tr("At least 8 characters, with uppercase, lowercase, and a number.")}
             onBlur={(event) => setFieldErrors((prev) => ({ ...prev, password: passwordPattern.test(event.target.value) ? undefined : 'Use at least 8 characters with uppercase, lowercase, and a number.' }))}
-            error={fieldErrors.password}
+            error={tr(fieldErrors.password)}
           />
           <PasswordField
             name="confirmation"
-            label="Confirm password"
+            label={tr("Confirm password")}
             autoComplete="new-password"
             onBlur={(event) => {
               const passwordInput = event.currentTarget.form?.elements.namedItem('password') as HTMLInputElement | null
@@ -104,16 +106,17 @@ export function SetPasswordPage() {
             }}
             error={fieldErrors.confirmation}
           />
-          {error && <p className="form-error" role="alert">{error}</p>}
-          <SubmitButton busy={busy} idle="Set password" pending="Saving…" />
+          {error && <p className="form-error" role="alert">{uiError(error)}</p>}
+          <SubmitButton busy={busy} idle={tr("Set password")} pending={tr("Saving…")} />
         </form>
       )}
-      {error && ready !== true && <p className="form-error" role="alert">{error}</p>}
+      {error && ready !== true && <p className="form-error" role="alert">{uiError(error)}</p>}
     </AuthLayout>
   )
 }
 
 export function OwnerSignupPage() {
+  useUiLanguage()
   const navigate = useNavigate()
   const setProfile = useAppStore(state => state.setAuthenticatedProfile)
   const [busy, setBusy] = useState(false)
@@ -144,19 +147,20 @@ export function OwnerSignupPage() {
     } catch (e) { setError(getSupabaseError(e)) }
     finally { setBusy(false) }
   }
-  return <AuthLayout title="Create owner account" footer={<Link to="/login">Already registered? Sign in</Link>}>
+  return <AuthLayout title={tr("Create owner account")} footer={<Link to="/login">{tr("Already registered? Sign in")}</Link>}>
     <form className="auth-form" onSubmit={register}>
-      <TextField label="Email address" name="email" type="email" required autoComplete="email" />
-      <PasswordField label="Password" name="password" minLength={12} required autoComplete="new-password" hint="At least 12 characters." />
-      <PasswordField label="Confirm password" name="confirm" minLength={12} required autoComplete="new-password" />
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {!supabase && <p className="form-error">Authentication is not configured.</p>}
-      <SubmitButton busy={busy} disabled={!supabase} idle="Create owner account" pending="Creating…" />
+      <TextField label={tr("Email address")} name="email" type="email" required autoComplete="email" />
+      <PasswordField label={tr("Password")} name="password" minLength={12} required autoComplete="new-password" hint={tr("At least 12 characters.")} />
+      <PasswordField label={tr("Confirm password")} name="confirm" minLength={12} required autoComplete="new-password" />
+      {error && <p className="form-error" role="alert">{uiError(error)}</p>}
+      {!supabase && <p className="form-error">{tr("Authentication is not configured.")}</p>}
+      <SubmitButton busy={busy} disabled={!supabase} idle={tr("Create owner account")} pending={tr("Creating…")} />
     </form>
   </AuthLayout>
 }
 
 export function OwnerOnboardingPage() {
+  useUiLanguage()
   const navigate = useNavigate()
   const setProfile = useAppStore(state => state.setAuthenticatedProfile)
   const logout = useAppStore(state => state.logout)
@@ -185,20 +189,21 @@ export function OwnerOnboardingPage() {
     finally { setBusy(false) }
   }
   const signOut = async () => { if (supabase) await supabase.auth.signOut(); queryClient.clear(); logout(); navigate('/login') }
-  return <AuthLayout title="Set up your lodge" footer={<button className="link-button" onClick={() => void signOut()}>Sign out</button>}>
+  return <AuthLayout title={tr("Set up your lodge")} footer={<button className="link-button" onClick={() => void signOut()}>{tr("Sign out")}</button>}>
     <form className="auth-form" onSubmit={submit}>
-      <TextField label="Lodge name" name="lodgeName" required minLength={2} maxLength={200} />
-      <TextField label="Owner name" name="ownerName" required minLength={2} maxLength={120} />
-      <TextField label="Contact phone" name="phone" type="tel" required minLength={5} maxLength={32} placeholder="+255…" />
+      <TextField label={tr("Lodge name")} name="lodgeName" required minLength={2} maxLength={200} />
+      <TextField label={tr("Owner name")} name="ownerName" required minLength={2} maxLength={120} />
+      <TextField label={tr("Contact phone")} name="phone" type="tel" required minLength={5} maxLength={32} placeholder="+255…" />
       <JurisdictionFields value={location} onChange={setLocation} />
-      <TextField label="Street / address (optional)" name="street" maxLength={200} />
-      {error && <p className="form-error" role="alert">{error}</p>}
-      <SubmitButton busy={busy} disabled={!supabase || !location.ward} idle="Open my lodge" pending="Setting up…" />
+      <TextField label={tr("Street / address (optional)")} name="street" maxLength={200} />
+      {error && <p className="form-error" role="alert">{uiError(error)}</p>}
+      <SubmitButton busy={busy} disabled={!supabase || !location.ward} idle={tr("Open my lodge")} pending={tr("Setting up…")} />
     </form>
   </AuthLayout>
 }
 
 export function OwnerLodgesPage() {
+  useUiLanguage()
   const lodgeId=useAppStore(state=>state.lodgeId)
   const setProfile=useAppStore(state=>state.setAuthenticatedProfile)
   const client=useQueryClient()
@@ -244,25 +249,26 @@ export function OwnerLodgesPage() {
   }
   return <div className="receptionists-page">
     <section className="panel form-stack">
-      <div className="section-heading"><h2>My lodges</h2><button className="primary" type="button" disabled={busy} onClick={()=>setAdding(value=>!value)}><Plus size={17}/>{adding?'Cancel':'Add lodge'}</button></div>
+      <div className="section-heading"><h2>{tr("My lodges")}</h2><button className="primary" type="button" disabled={busy} onClick={()=>setAdding(value=>!value)}><Plus size={17}/>{adding?tr("Cancel"):tr("Add lodge")}</button></div>
       {typeof identity.data==='string'&&identity.data&&<ReceptionistLogin login={identity.data}/>}
-      {error&&<p className="form-error" role="alert">{error}</p>}
-      {lodges.isPending?<SkeletonCard lines={3}/>:lodges.error?<p className="form-error">{getSupabaseError(lodges.error)}</p>:<div className="owner-lodge-list">
-        {(lodges.data??[]).map(l=><div className="owner-lodge-item" key={l.id}><div><strong>{l.name}</strong><p className="muted-text">{l.ward}</p></div>{l.id===lodgeId?<StatusPill value="ACTIVE"/>:<button className="secondary" disabled={busy} onClick={()=>void open(l.id)}>Open lodge</button>}</div>)}
+      {error&&<p className="form-error" role="alert">{uiError(error)}</p>}
+      {lodges.isPending?<SkeletonCard lines={3}/>:lodges.error?<p className="form-error">{uiError(getSupabaseError(lodges.error))}</p>:<div className="owner-lodge-list">
+        {(lodges.data??[]).map(l=><div className="owner-lodge-item" key={l.id}><div><strong>{l.name}</strong><p className="muted-text">{l.ward}</p></div>{l.id===lodgeId?<StatusPill value="ACTIVE"/>:<button className="secondary" disabled={busy} onClick={()=>void open(l.id)}>{tr("Open lodge")}</button>}</div>)}
       </div>}
     </section>
-    {adding&&<section className="panel"><h2 className="panel-title">Add another lodge</h2><form className="form-stack" onSubmit={event=>void create(event)}>
-      <TextField label="Lodge name" name="name" required minLength={2} maxLength={200}/>
-      <TextField label="Owner name" name="owner" required minLength={2} maxLength={120}/>
-      <TextField label="Contact phone" name="phone" required type="tel" minLength={5} maxLength={32}/>
+    {adding&&<section className="panel"><h2 className="panel-title">{tr("Add another lodge")}</h2><form className="form-stack" onSubmit={event=>void create(event)}>
+      <TextField label={tr("Lodge name")} name="name" required minLength={2} maxLength={200}/>
+      <TextField label={tr("Owner name")} name="owner" required minLength={2} maxLength={120}/>
+      <TextField label={tr("Contact phone")} name="phone" required type="tel" minLength={5} maxLength={32}/>
       <JurisdictionFields value={location} onChange={setLocation}/>
-      <TextField label="Street / address (optional)" name="street" maxLength={200}/>
-      <SubmitButton busy={busy} disabled={!location.ward} idle="Create lodge" pending="Creating…"/>
+      <TextField label={tr("Street / address (optional)")} name="street" maxLength={200}/>
+      <SubmitButton busy={busy} disabled={!location.ward} idle={tr("Create lodge")} pending={tr("Creating…")}/>
     </form></section>}
   </div>
 }
 
 function ReceptionistLogin({ login }: { login: string }) {
+  useUiLanguage()
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
   const copy = async () => {
     try {
@@ -273,19 +279,20 @@ function ReceptionistLogin({ login }: { login: string }) {
     }
   }
   return <div className="staff-login">
-    <span className="staff-login-label">Login ID</span>
+    <span className="staff-login-label">{tr("Login ID")}</span>
     <code className="staff-login-value">{login}</code>
     <button className="secondary staff-copy" type="button" onClick={() => void copy()}>
       {copyStatus === 'copied' ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
-      {copyStatus === 'copied' ? 'Copied' : 'Copy login ID'}
+      {copyStatus === 'copied' ? tr("Copied") : tr("Copy login ID")}
     </button>
     <span className={copyStatus === 'failed' ? 'field-error' : 'sr-only'} role="status">
-      {copyStatus === 'copied' ? 'Login ID copied.' : copyStatus === 'failed' ? 'Select the login ID to copy it manually.' : ''}
+      {copyStatus === 'copied' ? tr("Login ID copied.") : copyStatus === 'failed' ? tr("Select the login ID to copy it manually.") : ''}
     </span>
   </div>
 }
 
 export function OwnerStaffPage() {
+  useUiLanguage()
   const activeLodgeId = useAppStore((state) => state.lodgeId)
   const queryClient = useQueryClient()
   const requestId = useRef(crypto.randomUUID())
@@ -475,15 +482,14 @@ export function OwnerStaffPage() {
     }
   }
 
-  if (lodgesQuery.error) return <p className="form-error" role="alert">{getSupabaseError(lodgesQuery.error)}</p>
+  if (lodgesQuery.error) return <p className="form-error" role="alert">{uiError(getSupabaseError(lodgesQuery.error))}</p>
   if (lodgesQuery.isPending) return <SkeletonCard lines={4} />
   if (lodges.length === 0) {
-    return <EmptyState title="No lodges yet" description="Set up your lodge before creating reception accounts." />
+    return <EmptyState title={tr("No lodges yet")} description={tr("Set up your lodge before creating reception accounts.")} />
   }
 
   return <div className="receptionists-page">
-    {lodges.length > 1 && <label className="lodge-picker">Lodge
-      <select value={selectedLodgeId ?? ''} disabled={busy} onChange={(event) => {
+    {lodges.length > 1 && <label className="lodge-picker">{tr("Lodge")}<select value={selectedLodgeId ?? ''} disabled={busy} onChange={(event) => {
         setChosenLodge(event.target.value)
         setCreatedAccount(null)
         setStaffReason('')
@@ -498,97 +504,97 @@ export function OwnerStaffPage() {
       </select>
     </label>}
 
-    {error && <p className="form-error" role="alert">{error}</p>}
-    {message && <p className="form-success" role="status">{message}</p>}
+    {error && <p className="form-error" role="alert">{uiError(error)}</p>}
+    {message && <p className="form-success" role="status">{tr(message)}</p>}
 
     {visibleCreated ? <section className="panel staff-created" aria-labelledby="staff-created-title">
       <div className="staff-created-summary">
         <CheckCircle2 size={26} aria-hidden="true" />
         <div>
-          <h2 id="staff-created-title" ref={successHeading} tabIndex={-1}>Receptionist created</h2>
+          <h2 id="staff-created-title" ref={successHeading} tabIndex={-1}>{tr("Receptionist created")}</h2>
           <p>{visibleCreated.name}</p>
           <p className="muted-text">{selectedLodge?.name}</p>
         </div>
         {createdStaff && <StatusPill value={createdStaff.active ? 'ACTIVE' : 'SUSPENDED'} />}
       </div>
       <ReceptionistLogin key={visibleCreated.login} login={visibleCreated.login} />
-      <p className="muted-text">Share the login ID and password privately.</p>
-      <button type="button" className="primary staff-add-another" disabled={busy} onClick={() => setCreatedAccount(null)}><Plus size={18} aria-hidden="true" /> Add another receptionist</button>
+      <p className="muted-text">{tr("Share the login ID and password privately.")}</p>
+      <button type="button" className="primary staff-add-another" disabled={busy} onClick={() => setCreatedAccount(null)}><Plus size={18} aria-hidden="true" />{" " + tr("Add another receptionist")}</button>
     </section> : <section className="panel staff-create-form">
-      <h2 className="panel-title">Create receptionist access{selectedLodge ? ` for ${selectedLodge.name}` : ''}</h2>
+      <h2 className="panel-title">{tr("Create receptionist access")}{selectedLodge ? ` · ${selectedLodge.name}` : ''}</h2>
       <form key={selectedLodgeId} className="form-stack" onSubmit={(event) => void createAccess(event)}>
         <div className="form-grid">
-          <TextField name="fullName" label="Full name" required minLength={2} maxLength={120} autoComplete="off" />
-          <TextField name="phone" label="Mobile number" type="tel" required maxLength={25} placeholder="+255…" autoComplete="off" />
-          <SelectField name="idType" label="ID type" options={['NIDA', 'Passport', 'Voter ID', 'Driving License']} defaultValue="NIDA" required />
-          <TextField name="idNumber" label="ID number" required minLength={2} maxLength={100} autoComplete="off" />
-          <PasswordField name="password" label="Initial password" required minLength={8} maxLength={72}
-            autoComplete="new-password" hint="Use at least 8 characters. If you retry after an error, use the same password." />
-          <TextField name="jobTitle" label="Job title" defaultValue="Receptionist" required maxLength={120} />
-          <TextField name="employeeNumber" label="Employee number (optional)" maxLength={80} />
+          <TextField name="fullName" label={tr("Full name")} required minLength={2} maxLength={120} autoComplete="off" />
+          <TextField name="phone" label={tr("Mobile number")} type="tel" required maxLength={25} placeholder="+255…" autoComplete="off" />
+          <SelectField name="idType" label={tr("ID type")} options={['NIDA', 'Passport', 'Voter ID', 'Driving License']} defaultValue="NIDA" required />
+          <TextField name="idNumber" label={tr("ID number")} required minLength={2} maxLength={100} autoComplete="off" />
+          <PasswordField name="password" label={tr("Initial password")} required minLength={8} maxLength={72}
+            autoComplete="new-password" hint={tr("Use at least 8 characters. If you retry after an error, use the same password.")} />
+          <TextField name="jobTitle" label={tr("Job title")} defaultValue="Receptionist" required maxLength={120} />
+          <TextField name="employeeNumber" label={tr("Employee number (optional)")} maxLength={80} />
         </div>
-        <div><SubmitButton busy={busy} disabled={!selectedLodge} className="primary staff-create-button" idle="Create access" pending="Creating…" /></div>
+        <div><SubmitButton busy={busy} disabled={!selectedLodge} className="primary staff-create-button" idle={tr("Create access")} pending={tr("Creating…")} /></div>
       </form>
     </section>}
 
     <section className="panel staff-directory" aria-labelledby="staff-directory-title">
-      <h2 className="panel-title" id="staff-directory-title">Receptionists{selectedLodge ? ` at ${selectedLodge.name}` : ''}</h2>
+      <h2 className="panel-title" id="staff-directory-title">{tr("Receptionists")}{selectedLodge ? ` · ${selectedLodge.name}` : ''}</h2>
       {staffMessage && <p className="form-success" role="status">{staffMessage}</p>}
-      {staffError && !staffAction && <p className="form-error" role="alert">{staffError}</p>}
-      {staffQuery.error ? <div className="staff-directory-error"><p className="form-error" role="alert">{getSupabaseError(staffQuery.error)}</p><button className="secondary" type="button" onClick={() => void staffQuery.refetch()}>Retry</button></div>
+      {staffError && !staffAction && <p className="form-error" role="alert">{uiError(staffError)}</p>}
+      {staffQuery.error ? <div className="staff-directory-error"><p className="form-error" role="alert">{uiError(getSupabaseError(staffQuery.error))}</p><button className="secondary" type="button" onClick={() => void staffQuery.refetch()}>{tr("Retry")}</button></div>
         : staffQuery.isPending
           ? <SkeletonCard lines={3} />
           : (staffQuery.data ?? []).length === 0
-            ? <EmptyState title="No receptionists yet" />
+            ? <EmptyState title={tr("No receptionists yet")} />
             : <>
               <div className="staff-access-reason">
-                <TextField label="Reason for access changes" value={staffReason} onChange={(event) => setStaffReason(event.target.value)} placeholder="e.g. Left the lodge" />
+                <TextField label={tr("Reason for access changes")} value={staffReason} onChange={(event) => setStaffReason(event.target.value)} placeholder={tr("e.g. Left the lodge")} />
               </div>
               <div className="staff-list">
-                {(staffQuery.data ?? []).map((staff) => <article className="staff-card" key={staff.id} aria-label={staff.full_name || 'Receptionist'}>
+                {(staffQuery.data ?? []).map((staff) => <article className="staff-card" key={staff.id} aria-label={staff.full_name || tr("Receptionist")}>
                   <div className="staff-card-header">
-                    <div className="staff-card-name"><h3>{staff.full_name || 'Receptionist'}</h3><p>{staff.job_title}</p></div>
+                    <div className="staff-card-name"><h3>{staff.full_name || tr("Receptionist")}</h3><p>{staff.job_title}</p></div>
                     <StatusPill value={staff.active ? 'ACTIVE' : 'SUSPENDED'} />
                   </div>
                   {(staff.phone || staff.id_type) && <dl className="staff-details">
-                    {staff.phone && <div><dt>Mobile</dt><dd>{staff.phone}</dd></div>}
-                    {staff.id_type && <div><dt>ID</dt><dd>{staff.id_type} {staff.id_reference}</dd></div>}
+                    {staff.phone && <div><dt>{tr("Mobile")}</dt><dd>{staff.phone}</dd></div>}
+                    {staff.id_type && <div><dt>{tr("ID")}</dt><dd>{tr(staff.id_type)} {staff.id_reference}</dd></div>}
                   </dl>}
                   {staff.login_id && <ReceptionistLogin key={staff.login_id} login={staff.login_id} />}
-                  {staff.login_email&&<p className="muted-text" style={{overflowWrap:'anywhere'}}>Login email: {staff.login_email}</p>}
-                  {staff.employee_number && <p className="muted-text">Employee no. {staff.employee_number}</p>}
+                  {staff.login_email&&<p className="muted-text" style={{overflowWrap:'anywhere'}}>{tr("Login email:") + " "}{staff.login_email}</p>}
+                  {staff.employee_number && <p className="muted-text">{tr("Employee no.") + " "}{staff.employee_number}</p>}
                   {staffAction?.userId === staff.user_id ? <form className="staff-action-form form-stack" key={staffAction.mode} onSubmit={event => void manageStaff(event, staff.user_id, staffAction.mode)}>
-                    <h4>{staffAction.mode === 'edit' ? 'Edit receptionist' : staffAction.mode === 'password' ? 'Change password' : staffAction.mode === 'transfer' ? 'Assign to another lodge' : staffAction.mode === 'email' ? 'Set login email' : 'Delete receptionist?'}</h4>
-                    {staffError && <p className="form-error" role="alert">{staffError}</p>}
+                    <h4>{staffAction.mode === 'edit' ? tr("Edit receptionist") : staffAction.mode === 'password' ? tr("Change password") : staffAction.mode === 'transfer' ? tr("Assign to another lodge") : staffAction.mode === 'email' ? tr("Set login email") : tr("Delete receptionist?")}</h4>
+                    {staffError && <p className="form-error" role="alert">{uiError(staffError)}</p>}
                     {staffAction.mode === 'edit' && <div className="form-grid">
-                      <TextField name="fullName" label="Full name" defaultValue={staff.full_name ?? ''} required minLength={2} maxLength={120} autoComplete="off" />
-                      <TextField name="phone" label="Mobile number" defaultValue={staff.phone ?? ''} type="tel" required maxLength={25} autoComplete="off" />
-                      <SelectField name="idType" label="ID type" options={['NIDA', 'Passport', 'Voter ID', 'Driving License']} defaultValue={staff.id_type ?? 'NIDA'} required />
-                      <TextField name="idNumber" label="New ID number (optional)" placeholder={staff.id_reference ?? ''} hint="Leave blank to keep the existing ID." minLength={2} maxLength={100} autoComplete="off" />
-                      <TextField name="jobTitle" label="Job title" defaultValue={staff.job_title} required maxLength={120} />
-                      <TextField name="employeeNumber" label="Employee number (optional)" defaultValue={staff.employee_number ?? ''} maxLength={80} />
+                      <TextField name="fullName" label={tr("Full name")} defaultValue={staff.full_name ?? ''} required minLength={2} maxLength={120} autoComplete="off" />
+                      <TextField name="phone" label={tr("Mobile number")} defaultValue={staff.phone ?? ''} type="tel" required maxLength={25} autoComplete="off" />
+                      <SelectField name="idType" label={tr("ID type")} options={['NIDA', 'Passport', 'Voter ID', 'Driving License']} defaultValue={staff.id_type ?? 'NIDA'} required />
+                      <TextField name="idNumber" label={tr("New ID number (optional)")} placeholder={staff.id_reference ?? ''} hint={tr("Leave blank to keep the existing ID.")} minLength={2} maxLength={100} autoComplete="off" />
+                      <TextField name="jobTitle" label={tr("Job title")} defaultValue={staff.job_title} required maxLength={120} />
+                      <TextField name="employeeNumber" label={tr("Employee number (optional)")} defaultValue={staff.employee_number ?? ''} maxLength={80} />
                     </div>}
                     {staffAction.mode === 'password' && <>
-                      <PasswordField name="password" label="New password" required minLength={8} maxLength={72} autoComplete="new-password" hint="At least 8 characters." />
-                      <PasswordField name="confirmation" label="Confirm new password" required minLength={8} maxLength={72} autoComplete="new-password" />
+                      <PasswordField name="password" label={tr("New password")} required minLength={8} maxLength={72} autoComplete="new-password" hint={tr("At least 8 characters.")} />
+                      <PasswordField name="confirmation" label={tr("Confirm new password")} required minLength={8} maxLength={72} autoComplete="new-password" />
                     </>}
                     {staffAction.mode === 'transfer' && <>
-                      <label className="field">Destination lodge<select name="destination" required defaultValue=""><option value="" disabled>Select lodge</option>{lodges.filter(l=>l.id!==selectedLodgeId).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
-                      <p className="muted-text">Close any open cash shift before moving this receptionist.</p>
+                      <label className="field">{tr("Destination lodge")}<select name="destination" required defaultValue=""><option value="" disabled>{tr("Select lodge")}</option>{lodges.filter(l=>l.id!==selectedLodgeId).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+                      <p className="muted-text">{tr("Close any open cash shift before moving this receptionist.")}</p>
                     </>}
-                    {staffAction.mode === 'email' && <TextField name="email" label="Receptionist email" type="email" defaultValue={staff.login_email??''} maxLength={254} required autoComplete="off"/>}
-                    {staffAction.mode === 'delete' && <p>This removes sign-in access permanently. Existing guest, payment and audit records will be kept.</p>}
+                    {staffAction.mode === 'email' && <TextField name="email" label={tr("Receptionist email")} type="email" defaultValue={staff.login_email??''} maxLength={254} required autoComplete="off"/>}
+                    {staffAction.mode === 'delete' && <p>{tr("This removes sign-in access permanently. Existing guest, payment and audit records will be kept.")}</p>}
                     <div className="staff-actions">
-                      <SubmitButton busy={busy} className={staffAction.mode === 'delete' ? 'danger' : 'primary'} idle={staffAction.mode === 'edit' ? 'Save changes' : staffAction.mode === 'password' ? 'Save password' : staffAction.mode === 'transfer' ? 'Assign lodge' : staffAction.mode === 'email' ? 'Save email' : 'Confirm delete'} pending="Saving…" />
-                      <button type="button" className="secondary" disabled={busy} onClick={() => { setStaffAction(null); setStaffError(null) }}>Cancel</button>
+                      <SubmitButton busy={busy} className={staffAction.mode === 'delete' ? 'danger' : 'primary'} idle={staffAction.mode === 'edit' ? tr("Save changes") : staffAction.mode === 'password' ? tr("Save password") : staffAction.mode === 'transfer' ? tr("Assign lodge") : staffAction.mode === 'email' ? tr("Save email") : tr("Confirm delete")} pending={tr("Saving…")} />
+                      <button type="button" className="secondary" disabled={busy} onClick={() => { setStaffAction(null); setStaffError(null) }}>{tr("Cancel")}</button>
                     </div>
                   </form> : <div className="staff-actions">
-                    <button className="secondary staff-access-button" type="button" disabled={busy} onClick={() => openStaffAction(staff.user_id, 'edit')}><Pencil size={16} aria-hidden="true" /> Edit details</button>
-                    <button className="secondary staff-access-button" type="button" disabled={busy} onClick={() => openStaffAction(staff.user_id, 'password')}><KeyRound size={16} aria-hidden="true" /> Change password</button>
-                    <button className="secondary staff-access-button" type="button" disabled={busy} onClick={() => openStaffAction(staff.user_id, 'email')}><Mail size={16} aria-hidden="true"/> Login email</button>
-                    {lodges.length>1&&<button className="secondary staff-access-button" type="button" disabled={busy} onClick={()=>openStaffAction(staff.user_id,'transfer')}><ArrowLeftRight size={16} aria-hidden="true"/> Assign lodge</button>}
-                    <button className="secondary staff-access-button" type="button" disabled={busy} onClick={() => void setAccess(staff.user_id, !staff.active)}>{staff.active ? 'Suspend access' : 'Restore access'}</button>
-                    <button className="danger staff-access-button" type="button" disabled={busy} onClick={() => openStaffAction(staff.user_id, 'delete')}><Trash2 size={16} aria-hidden="true" /> Delete</button>
+                    <button className="secondary staff-access-button" type="button" disabled={busy} onClick={() => openStaffAction(staff.user_id, 'edit')}><Pencil size={16} aria-hidden="true" />{" " + tr("Edit details")}</button>
+                    <button className="secondary staff-access-button" type="button" disabled={busy} onClick={() => openStaffAction(staff.user_id, 'password')}><KeyRound size={16} aria-hidden="true" />{" " + tr("Change password")}</button>
+                    <button className="secondary staff-access-button" type="button" disabled={busy} onClick={() => openStaffAction(staff.user_id, 'email')}><Mail size={16} aria-hidden="true"/>{" " + tr("Login email")}</button>
+                    {lodges.length>1&&<button className="secondary staff-access-button" type="button" disabled={busy} onClick={()=>openStaffAction(staff.user_id,'transfer')}><ArrowLeftRight size={16} aria-hidden="true"/>{" " + tr("Assign lodge")}</button>}
+                    <button className="secondary staff-access-button" type="button" disabled={busy} onClick={() => void setAccess(staff.user_id, !staff.active)}>{staff.active ? tr("Suspend access") : tr("Restore access")}</button>
+                    <button className="danger staff-access-button" type="button" disabled={busy} onClick={() => openStaffAction(staff.user_id, 'delete')}><Trash2 size={16} aria-hidden="true" />{" " + tr("Delete")}</button>
                   </div>}
                 </article>)}
               </div>

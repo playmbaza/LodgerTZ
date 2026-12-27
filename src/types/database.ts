@@ -184,6 +184,7 @@ export interface Database {
 
       initialize_owner_profile: { Args: Record<string, never>; Returns: string }
       owner_setup_lodge: { Args: { p_name: string; p_owner_name: string; p_phone: string; p_ward: string; p_street: string | null }; Returns: string }
+      owner_stay_ledger_v2: { Args: { p_lodge: string; p_limit: number }; Returns: { stay_id: string; room: string; guest_name: string; guest_reference: string | null; check_in: string; check_out: string | null; booked: number; paid: number }[] }
       owner_stay_ledger: { Args: { p_lodge: string; p_limit: number }; Returns: { stay_id: string; room: string; check_in: string; check_out: string | null; booked: number; paid: number }[] }
       owner_staff_directory: { Args: { p_lodge: string }; Returns: { id: string; user_id: string; full_name: string | null; email: string | null; job_title: string; active: boolean }[] }
       owner_staff_directory_v2: { Args: { p_lodge: string }; Returns: { id: string; user_id: string; full_name: string | null; email: string | null; job_title: string; active: boolean; phone: string | null; id_type: string | null; id_reference: string | null }[] }

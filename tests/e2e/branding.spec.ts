@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+test.beforeEach(async ({page})=>{await page.addInitScript(()=>localStorage.setItem('ll-language','en'))})
 
 test('the shared brand, credit footer, favicon and installable icons work across responsive public pages', async ({page,request}) => {
   await page.route('https://guest-test.supabase.co/rest/v1/rpc/guest_lodge_catalog', route => route.fulfill({

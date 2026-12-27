@@ -1,5 +1,6 @@
+import { useUiLanguage } from "../lib/i18n"
 import type { ReactNode } from 'react'
-import { Brand, SiteFooter } from './Brand'
+import { Brand, SiteFooter, LanguageSwitch } from './Brand'
 
 /** Centered card on a neutral canvas, shared by sign-in, registration and password setup. */
 export function AuthLayout({ title, description, children, footer }: {
@@ -8,10 +9,11 @@ export function AuthLayout({ title, description, children, footer }: {
   children: ReactNode
   footer?: ReactNode
 }) {
+  useUiLanguage()
   return (
     <main className="auth-page">
       <section className="auth-card">
-        <Brand />
+        <div className="language-brand"><Brand /><LanguageSwitch /></div>
         <header className="auth-heading">
           <h1>{title}</h1>
           {description && <p className="auth-description">{description}</p>}

@@ -1,3 +1,4 @@
+import { tr, useUiLanguage, uiError } from "../../lib/i18n"
 import { useMemo, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarPlus, CircleSlash, DollarSign } from 'lucide-react'
@@ -62,6 +63,7 @@ function useReservationData(lodgeId: string) {
 }
 
 export function ReservationsPage({ lodgeId }: { lodgeId: string }) {
+  useUiLanguage()
   const { reservations, contacts, rooms } = useReservationData(lodgeId)
   const queryClient = useQueryClient()
   const [creating, setCreating] = useState(false)
@@ -103,50 +105,51 @@ export function ReservationsPage({ lodgeId }: { lodgeId: string }) {
 
   return <>
     <div className="section-heading">
-      <div><h2>Reservations</h2></div>
-      <button type="button" className="primary" onClick={() => setCreating(true)}><CalendarPlus size={16} aria-hidden="true" /> New reservation</button>
+      <div><h2>{tr("Reservations")}</h2></div>
+      <button type="button" className="primary" onClick={() => setCreating(true)}><CalendarPlus size={16} aria-hidden="true" />{" " + tr("New reservation")}</button>
     </div>
-    {loadError && <p className="form-error" role="alert">{getSupabaseError(loadError)}</p>}
+    {loadError && <p className="form-error" role="alert">{uiError(getSupabaseError(loadError))}</p>}
     {reservations.isPending ? <SkeletonKpiRow count={3} /> : <div className="kpi-grid">
-      <Kpi label="Arriving today" value={String(arrivingToday.length)} />
-      <Kpi label="Upcoming confirmed" value={String(upcoming.length)} />
-      <Kpi label="Total on record" value={String(list.length)} note="Confirmed, cancelled and expired" />
+      <Kpi label={tr("Arriving today")} value={String(arrivingToday.length)} />
+      <Kpi label={tr("Upcoming confirmed")} value={String(upcoming.length)} />
+      <Kpi label={tr("Total on record")} value={String(list.length)} note="Confirmed, cancelled and expired" />
     </div>}
     <article className="panel">
-      <div className="panel-head"><h3>Booked stays</h3><span className="access-note">Earliest arrival first</span></div>
+      <div className="panel-head"><h3>{tr("Booked stays")}</h3><span className="access-note">{tr("Earliest arrival first")}</span></div>
       {reservations.isPending ? <SkeletonTable columns={7} /> : list.length === 0 ? (
-        <EmptyState title="No reservations yet" />
+        <EmptyState title={tr("No reservations yet")} />
       ) : (
         <div className="table-wrap"><table>
-          <thead><tr><th>Guest</th><th>Room</th><th>Arrives</th><th>Leaves</th><th>Rate</th><th>Status</th><th><span className="sr-only">Action</span></th></tr></thead>
+          <thead><tr><th>{tr("Guest")}</th><th>{tr("Room")}</th><th>{tr("Arrives")}</th><th>{tr("Leaves")}</th><th>{tr("Rate")}</th><th>{tr("Status")}</th><th><span className="sr-only">{tr("Action")}</span></th></tr></thead>
           <tbody>{list.map((row) => {
             const contact = contactByReservation.get(row.id)
             const room = roomById.get(row.room_id)
             return <tr key={row.id}>
-              <td><b>{contact?.guest_name ?? 'Guest record'}</b>{contact?.phone && <div className="access-note">{contact.phone}</div>}</td>
+              <td><b>{contact?.guest_name ?? tr("Guest record")}</b>{contact?.phone && <div className="access-note">{contact.phone}</div>}</td>
               <td>{room?.number ?? shortId(row.room_id)}</td>
               <td>{new Date(row.check_in).toLocaleString()}</td>
               <td>{new Date(row.expected_out).toLocaleString()}</td>
               <td>{formatWholeTzs(Number(row.rate))}</td>
               <td><StatusPill value={row.status} /></td>
-              <td>{row.status === 'CONFIRMED' && <button type="button" className="secondary" onClick={() => { setCancelError(null); setCancelId(row.id) }}><CircleSlash size={16} aria-hidden="true" /> Cancel</button>}</td>
+              <td>{row.status === 'CONFIRMED' && <button type="button" className="secondary" onClick={() => { setCancelError(null); setCancelId(row.id) }}><CircleSlash size={16} aria-hidden="true" />{" " + tr("Cancel")}</button>}</td>
             </tr>
           })}</tbody>
         </table></div>
       )}
     </article>
     {creating && <NewReservationDrawer lodgeId={lodgeId} rooms={rooms.data ?? []} onClose={() => setCreating(false)} />}
-    {cancelling && <Drawer eyebrow="Reservation" title="Cancel this reservation?" onClose={() => setCancelId(null)} footer={<>
-      <button type="button" className="secondary" onClick={() => setCancelId(null)}>Keep reservation</button>
-      <button type="button" className="danger" disabled={cancelBusy} onClick={() => void confirmCancel()}>{cancelBusy ? 'Cancelling…' : 'Cancel reservation'}</button>
+    {cancelling && <Drawer eyebrow={tr("Reservation")} title={tr("Cancel this reservation?")} onClose={() => setCancelId(null)} footer={<>
+      <button type="button" className="secondary" onClick={() => setCancelId(null)}>{tr("Keep reservation")}</button>
+      <button type="button" className="danger" disabled={cancelBusy} onClick={() => void confirmCancel()}>{cancelBusy ? tr("Cancelling…") : tr("Cancel reservation")}</button>
     </>}>
-      <p className="drawer-note">{contactByReservation.get(cancelling.id)?.guest_name ?? 'This guest'} is booked from {new Date(cancelling.check_in).toLocaleString()} to {new Date(cancelling.expected_out).toLocaleString()}. Cancelling releases the room for those dates.</p>
+      <p className="drawer-note">{contactByReservation.get(cancelling.id)?.guest_name ?? tr("This guest")}{" " + tr("is booked from") + " "}{new Date(cancelling.check_in).toLocaleString()}{" " + tr("to") + " "}{new Date(cancelling.expected_out).toLocaleString()}{tr(". Cancelling releases the room for those dates.")}</p>
       {cancelError && <p className="form-error" role="alert">{cancelError}</p>}
     </Drawer>}
   </>
 }
 
 function NewReservationDrawer({ lodgeId, rooms, onClose }: { lodgeId: string; rooms: RoomOption[]; onClose: () => void }) {
+  useUiLanguage()
   const queryClient = useQueryClient()
   const bookable = rooms.filter((room) => room.status !== 'Maintenance')
   const [roomId, setRoomId] = useState(bookable[0]?.id ?? '')
@@ -199,34 +202,35 @@ function NewReservationDrawer({ lodgeId, rooms, onClose }: { lodgeId: string; ro
 
   const locked = attempt !== null || busy
   return (
-    <Drawer eyebrow="Reservations" title={done ? 'Reservation saved' : 'New reservation'} onClose={onClose} footer={done ? (
-      <button type="button" className="primary" onClick={onClose}>Done</button>
+    <Drawer eyebrow={tr("Reservations")} title={done ? tr("Reservation saved") : tr("New reservation")} onClose={onClose} footer={done ? (
+      <button type="button" className="primary" onClick={onClose}>{tr("Done")}</button>
     ) : (<>
-      <button type="button" className="secondary" onClick={onClose}>Cancel</button>
-      <SubmitButton busy={busy} form="reservation-form" className="primary" idle={attempt ? 'Retry reservation' : 'Save reservation'} pending="Saving…" />
+      <button type="button" className="secondary" onClick={onClose}>{tr("Cancel")}</button>
+      <SubmitButton busy={busy} form="reservation-form" className="primary" idle={attempt ? tr("Retry reservation") : tr("Save reservation")} pending={tr("Saving…")} />
     </>)}>
-      {done ? <p className="drawer-note">Reservation confirmed.</p> : <>
+      {done ? <p className="drawer-note">{tr("Reservation confirmed.")}</p> : <>
         <form id="reservation-form" className="form-grid" onSubmit={(event) => void submit(event)}>
           <div className="field">
-            <label htmlFor="reservation-room">Room</label>
+            <label htmlFor="reservation-room">{tr("Room")}</label>
             <select id="reservation-room" name="room" value={roomId} disabled={locked} onChange={(event) => setRoomId(event.target.value)}>
-              {bookable.map((room) => <option key={room.id} value={room.id}>{`Room ${room.number} · ${room.room_type}`}</option>)}
+              {bookable.map((room) => <option key={room.id} value={room.id}>{`${tr("Room")} ${room.number} · ${tr(room.room_type)}`}</option>)}
             </select>
           </div>
-          <TextField name="guest" label="Guest name" value={guestName} disabled={locked} onChange={(event) => setGuestName(event.target.value)} />
-          <TextField name="phone" label="Guest mobile (optional)" value={phone} disabled={locked} hint="Tanzanian numbers like 0712 345 678 are saved as +255." onChange={(event) => setPhone(event.target.value)} />
-          <TextField name="arrival" type="datetime-local" label="Arrival" value={checkIn} disabled={locked} onChange={(event) => setCheckIn(event.target.value)} />
-          <TextField name="departure" type="datetime-local" label="Departure" value={expectedOut} disabled={locked} onChange={(event) => setExpectedOut(event.target.value)} />
+          <TextField name="guest" label={tr("Guest name")} value={guestName} disabled={locked} onChange={(event) => setGuestName(event.target.value)} />
+          <TextField name="phone" label={tr("Guest mobile (optional)")} value={phone} disabled={locked} hint={tr("Tanzanian numbers like 0712 345 678 are saved as +255.")} onChange={(event) => setPhone(event.target.value)} />
+          <TextField name="arrival" type="datetime-local" label={tr("Arrival")} value={checkIn} disabled={locked} onChange={(event) => setCheckIn(event.target.value)} />
+          <TextField name="departure" type="datetime-local" label={tr("Departure")} value={expectedOut} disabled={locked} onChange={(event) => setExpectedOut(event.target.value)} />
         </form>
-        {roomRate > 0 && <div className="drawer-total"><span>Nightly rate</span><strong>{formatWholeTzs(roomRate)}</strong></div>}
-        {attempt && !busy && <p className="field-hint" role="status">This reservation is unconfirmed. Retrying sends the same reservation.</p>}
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {roomRate > 0 && <div className="drawer-total"><span>{tr("Nightly rate")}</span><strong>{formatWholeTzs(roomRate)}</strong></div>}
+        {attempt && !busy && <p className="field-hint" role="status">{tr("This reservation is unconfirmed. Retrying sends the same reservation.")}</p>}
+        {error && <p className="form-error" role="alert">{uiError(error)}</p>}
       </>}
     </Drawer>
   )
 }
 
 export function ShiftPage({ lodgeId }: { lodgeId: string }) {
+  useUiLanguage()
   const queryClient = useQueryClient()
   const user = useQuery({
     queryKey: ['reception-user-id'],
@@ -304,47 +308,47 @@ export function ShiftPage({ lodgeId }: { lodgeId: string }) {
 
   const loadError = user.error ?? shifts.error
   return <>
-    <div className="section-heading"><div><h2>Shift</h2></div></div>
-    {loadError && <p className="form-error" role="alert">{getSupabaseError(loadError)}</p>}
+    <div className="section-heading"><div><h2>{tr("Shift")}</h2></div></div>
+    {loadError && <p className="form-error" role="alert">{uiError(getSupabaseError(loadError))}</p>}
     {shifts.isPending && user.data ? <SkeletonKpiRow count={2} /> : <div className="kpi-grid">
-      <Kpi label="Shift status" value={open ? 'Open' : 'Closed'} tone={open ? 'positive' : 'neutral'} />
-      <Kpi label="Opening cash" value={formatWholeTzs(Number(open?.opening_cash ?? 0))} note={open ? `Opened ${new Date(open.opened_at).toLocaleString()}` : 'No shift is open'} />
+      <Kpi label={tr("Shift status")} value={open ? 'Open' : 'Closed'} tone={open ? 'positive' : 'neutral'} />
+      <Kpi label={tr("Opening cash")} value={formatWholeTzs(Number(open?.opening_cash ?? 0))} note={open ? `${tr("Opened")} ${new Date(open.opened_at).toLocaleString()}` : 'No shift is open'} />
     </div>}
 
     {!open && <article className="panel">
-      <div className="panel-head"><h3>Open a shift</h3><DollarSign size={18} aria-hidden="true" /></div>
+      <div className="panel-head"><h3>{tr("Open a shift")}</h3><DollarSign size={18} aria-hidden="true" /></div>
       <form className="form-grid" onSubmit={(event) => void openShift(event)}>
-        <TextField name="opening" type="number" inputMode="numeric" min={0} step={1} label="Cash in the drawer (TZS)" value={openingCash} disabled={busy || openAttempt !== null} onChange={(event) => setOpeningCash(event.target.value)} hint="Count the notes and coins before you start taking payments." />
-        <SubmitButton busy={busy} idle={openAttempt ? 'Retry opening shift' : 'Open shift'} pending="Opening…" className="primary" />
+        <TextField name="opening" type="number" inputMode="numeric" min={0} step={1} label={tr("Cash in the drawer (TZS)")} value={openingCash} disabled={busy || openAttempt !== null} onChange={(event) => setOpeningCash(event.target.value)} hint={tr("Count the notes and coins before you start taking payments.")} />
+        <SubmitButton busy={busy} idle={openAttempt ? tr("Retry opening shift") : tr("Open shift")} pending={tr("Opening…")} className="primary" />
       </form>
     </article>}
 
     {open && <article className="panel">
-      <div className="panel-head"><h3>Close your shift</h3></div>
+      <div className="panel-head"><h3>{tr("Close your shift")}</h3></div>
       <form className="form-grid" onSubmit={(event) => void closeShift(event)}>
-        <TextField name="counted" type="number" inputMode="numeric" min={0} step={1} label="Counted cash now (TZS)" value={countedCash} disabled={busy} onChange={(event) => setCountedCash(event.target.value)} hint="Count everything in the drawer, including the opening cash." />
-        <SubmitButton busy={busy} idle="Close shift" pending="Closing…" className="primary" />
+        <TextField name="counted" type="number" inputMode="numeric" min={0} step={1} label={tr("Counted cash now (TZS)")} value={countedCash} disabled={busy} onChange={(event) => setCountedCash(event.target.value)} hint={tr("Count everything in the drawer, including the opening cash.")} />
+        <SubmitButton busy={busy} idle={tr("Close shift")} pending={tr("Closing…")} className="primary" />
       </form>
     </article>}
 
     {closeResult && <article className="panel" role="status">
-      <div className="panel-head"><h3>Shift closed</h3><StatusPill value={closeResult.difference === 0 ? 'Balanced' : closeResult.difference > 0 ? 'Over' : 'Short'} /></div>
+      <div className="panel-head"><h3>{tr("Shift closed")}</h3><StatusPill value={closeResult.difference === 0 ? 'Balanced' : closeResult.difference > 0 ? 'Over' : 'Short'} /></div>
       <dl className="receipt-lines">
-        <div><dt>Expected cash</dt><dd>{formatWholeTzs(closeResult.expected)}</dd></div>
-        <div><dt>Counted cash</dt><dd>{formatWholeTzs(closeResult.counted)}</dd></div>
-        <div><dt>Difference</dt><dd>{formatWholeTzs(closeResult.difference)}</dd></div>
+        <div><dt>{tr("Expected cash")}</dt><dd>{formatWholeTzs(closeResult.expected)}</dd></div>
+        <div><dt>{tr("Counted cash")}</dt><dd>{formatWholeTzs(closeResult.counted)}</dd></div>
+        <div><dt>{tr("Difference")}</dt><dd>{formatWholeTzs(closeResult.difference)}</dd></div>
       </dl>
     </article>}
 
-    {error && <p className="form-error" role="alert">{error}</p>}
+    {error && <p className="form-error" role="alert">{uiError(error)}</p>}
 
     <article className="panel">
-      <div className="panel-head"><h3>Recent shifts</h3><span className="access-note">Your last 20 shifts</span></div>
+      <div className="panel-head"><h3>{tr("Recent shifts")}</h3><span className="access-note">{tr("Your last 20 shifts")}</span></div>
       {shifts.isPending && user.data ? <SkeletonTable columns={5} /> : list.length === 0 ? (
-        <EmptyState title="No shifts yet" />
+        <EmptyState title={tr("No shifts yet")} />
       ) : (
         <div className="table-wrap"><table>
-          <thead><tr><th>Opened</th><th>Closed</th><th>Opening cash</th><th>Expected</th><th>Difference</th></tr></thead>
+          <thead><tr><th>{tr("Opened")}</th><th>{tr("Closed")}</th><th>{tr("Opening cash")}</th><th>{tr("Expected")}</th><th>{tr("Difference")}</th></tr></thead>
           <tbody>{list.map((row) => <tr key={row.id}>
             <td>{new Date(row.opened_at).toLocaleString()}</td>
             <td>{row.closed_at ? new Date(row.closed_at).toLocaleString() : <StatusPill value="Open" />}</td>
