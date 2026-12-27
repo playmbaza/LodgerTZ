@@ -119,12 +119,12 @@ export function createReceptionistHandler(deps: Dependencies) {
       // Preflight the owner/lodge authorization BEFORE creating any Auth user.
       const initial = await deps.finish(args);
       if (initial.errorCode) return setupFailure(initial.errorCode);
-      if (initial.data) return reply(200, { login });
+      if (initial.data) return reply(200, { login, loginId: initial.data });
       const created = await deps.createUser(login,password,fingerprint);
       const completed = await deps.finish(args);
       if (completed.errorCode) return setupFailure(completed.errorCode);
       if (!completed.data) return created.errorCode === "weak_password" ? failure(400,"Choose a stronger password.") : setupFailure();
-      return reply(created.errorCode ? 200 : 201, { login });
+      return reply(created.errorCode ? 200 : 201, { login, loginId: completed.data });
     } catch { return failure(503, "Account setup is temporarily unavailable. Retry with the same details."); }
   };
 }

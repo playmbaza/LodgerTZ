@@ -243,7 +243,7 @@ test('owner creates receptionist with contact and ID even after first session to
   const jwt=(version:number)=>[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:user.id,role:'authenticated',exp:expiresAt,version})).toString('base64url'),'test-signature'].join('.')
   const session=(version:number)=>({access_token:jwt(version),token_type:'bearer',expires_at:expiresAt,expires_in:3600,refresh_token:'test-refresh-token',user})
   let calls=0;let refreshes=0;let requestId:string|undefined;let created=false;let savedRoom=false;let active=true;let name='Test Receptionist';let phone='+255712345678';let reset=false
-  const login='reception-a1b2c3d4e5f64789aabbccddeeff0011@lodgeledger.invalid'
+  const login='M2026-R001'
   await page.route('https://guest-test.supabase.co/**',async route=>{
     const path=new URL(route.request().url()).pathname
     if(path==='/auth/v1/user')return route.fulfill({json:user})
@@ -254,7 +254,7 @@ test('owner creates receptionist with contact and ID even after first session to
     }
     if(path==='/rest/v1/profiles')return route.fulfill({json:{role:'LODGE_OWNER',lodge_id:lodge,account_status:'ACTIVE'}})
     if(path==='/rest/v1/lodges')return route.fulfill({json:[{id:lodge,name:'Test Lodge',ward:'Test Ward'}]})
-    if(path==='/rest/v1/rpc/owner_staff_directory_v3')return route.fulfill({json:created?[{id:'staff-record',user_id:staff,full_name:name,email:login,job_title:'Receptionist',active,phone,id_type:'NIDA',id_reference:'•••• 3456',employee_number:'EMP-1'}]:[]})
+    if(path==='/rest/v1/rpc/owner_staff_directory_v4')return route.fulfill({json:created?[{id:'staff-record',user_id:staff,full_name:name,login_id:login,job_title:'Receptionist',active,phone,id_type:'NIDA',id_reference:'•••• 3456',employee_number:'EMP-1'}]:[]})
     if(path==='/rest/v1/rpc/owner_set_staff_access'){
       const body=route.request().postDataJSON()
       expect(body).toMatchObject({p_lodge:lodge,p_user:staff,p_reason:'Access test'})
@@ -284,7 +284,7 @@ test('owner creates receptionist with contact and ID even after first session to
       }
       expect(body.idempotencyKey).toBe(requestId)
       expect(route.request().headers().authorization).toBe('Bearer '+jwt(2))
-      created=true;return route.fulfill({status:201,json:{login}})
+      created=true;return route.fulfill({status:201,json:{loginId:login}})
     }
     if(path==='/rest/v1/room_categories')return route.fulfill({json:[]})
     if(path==='/rest/v1/rooms')return route.fulfill({json:savedRoom?[{id:room,lodge_id:lodge,number:'101',room_type:'Double',rate:30000,status:'Available',max_occupancy:2,additional_guest_charge:5000}]:[]})
@@ -389,4 +389,29 @@ test('owner creates receptionist with contact and ID even after first session to
   await expect(page.getByText('Room saved.')).toBeVisible()
   await expect(page.getByRole('cell',{name:'Double',exact:true})).toBeVisible()
   expect(savedRoom).toBe(true)
+})
+
+test('receptionist signs in with a case-insensitive short login ID and receives a regular Auth session',async({page})=>{
+  const lodge='10000000-0000-4000-8000-000000000001'
+  const user={id:'30000000-0000-4000-8000-000000000002',email:'reception-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@lodgeledger.invalid',aud:'authenticated',role:'authenticated',app_metadata:{provider:'email'},user_metadata:{},created_at:'2026-12-26T00:00:00Z'}
+  const jwt=[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:user.id,role:'authenticated',exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'test-signature'].join('.')
+  let loginCalls=0
+  await page.route('https://guest-test.supabase.co/**',async route=>{
+    const path=new URL(route.request().url()).pathname
+    if(path==='/functions/v1/receptionist-login'){
+      loginCalls++
+      expect(route.request().postDataJSON()).toEqual({loginId:'M2026-R001',password:'Example8'})
+      return route.fulfill({json:{access_token:jwt,refresh_token:'test-refresh-token'}})
+    }
+    if(path==='/auth/v1/token')throw new Error('Short ID must not be sent to Auth as a phone number.')
+    if(path==='/auth/v1/user')return route.fulfill({json:user})
+    if(path==='/rest/v1/profiles')return route.fulfill({json:{role:'RECEPTIONIST',lodge_id:lodge,account_status:'ACTIVE'}})
+    return route.fulfill({json:[]})
+  })
+  await page.goto('/login')
+  await page.getByLabel('Email, login ID or phone').fill('m2026-r001')
+  await page.getByLabel('Password',{exact:true}).fill('Example8')
+  await page.getByRole('button',{name:'Sign in',exact:true}).click()
+  await expect(page).toHaveURL(/\/reception\/dashboard/)
+  expect(loginCalls).toBe(1)
 })

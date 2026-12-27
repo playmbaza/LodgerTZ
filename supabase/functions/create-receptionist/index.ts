@@ -20,7 +20,7 @@ Deno.serve(async (request: Request) => {
     },
     finish: async args => {
       if (!admin) throw new Error("Backend unavailable");
-      const { data, error } = await admin.rpc("finish_owner_receptionist_account_v2", args);
+      const { data, error } = await admin.rpc("finish_owner_receptionist_account_v3", args);
       return { data: data as string | null, errorCode: error?.code ?? (error ? "unknown" : null) };
     },
     authorizeReset: async (actor, lodge, user) => {

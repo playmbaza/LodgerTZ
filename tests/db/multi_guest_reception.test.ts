@@ -320,6 +320,53 @@ describe('Multi-guest and reception-completion workflows', () => {
     try{await expect(database.query(reset,[ids.owner,ids.lodgeOne,user])).rejects.toMatchObject({code:'42501'})}finally{await database.exec('reset role')}
   })
 
+  it('allocates unique short receptionist IDs, preserves them across retries, and resolves only active staff', async () => {
+    const otherLodge='10000000-0000-4000-8000-000000000098'
+    await database.query("insert into public.lodges(id,name,owner_name,region,district,council,ward,tin,license_no) values($1,'Tanzania Lodge','Owner','Fixture Region','Fixture District','Fixture Council','Fixture Ward','900-999-001','TEST-098')",[otherLodge])
+    await database.query("insert into public.lodge_memberships(lodge_id,user_id,membership_role,assigned_by) values($1,$2,'LODGE_OWNER',$2)",[otherLodge,ids.owner])
+    const provision='select public.finish_owner_receptionist_account_v3($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) as code'
+    const members=[{user:'30000000-0000-4000-8000-000000000091',lodge:ids.lodgeOne,n:'9'},{user:'30000000-0000-4000-8000-000000000092',lodge:otherLodge,n:'d'}]
+    const codes:string[]=[]
+    const emails:string[]=[]
+    for(const member of members){
+      const email='reception-'+member.n.repeat(32)+'@lodgeledger.invalid'
+      emails.push(email)
+      const fingerprint=member.n.repeat(64)
+      const args=[ids.owner,member.lodge,email,fingerprint,'Short ID Staff','Receptionist','','+255712345678','NIDA','TEST-1234']
+      expect((await database.query(provision,args)).rows).toEqual([{code:null}])
+      await database.query("insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values($1,$2,now(),jsonb_build_object('owner_receptionist_fingerprint',$3::text))",[member.user,email,fingerprint])
+      const row=(await database.query<{code:string}>(provision,args)).rows[0]
+      expect(row.code).toMatch(/^T[0-9]{4}-R[0-9]{3,}$/)
+      expect((await database.query(provision,args)).rows).toEqual([row])
+      codes.push(row.code)
+    }
+    expect(codes[0]).not.toBe(codes[1])
+    expect(Number(codes[1].split('-R')[1])).toBe(Number(codes[0].split('-R')[1])+1)
+    const resolve='select * from public.resolve_receptionist_login($1,$2,$3)'
+    const hash='e'.repeat(64), network='f'.repeat(64)
+    await actAs(database,ids.owner); await database.exec('set role authenticated')
+    try {
+      const rows=(await database.query('select * from public.owner_staff_directory_v4($1)',[ids.lodgeOne])).rows as Record<string,unknown>[]
+      expect(rows.some(r=>r.login_id===codes[0])).toBe(true)
+      expect(rows.some(r=>r.login_id===codes[1])).toBe(false)
+      expect(JSON.stringify(rows)).not.toContain('@lodgeledger.invalid')
+      await expect(database.query(resolve,[codes[0],hash,network])).rejects.toMatchObject({code:'42501'})
+    } finally {await database.exec('reset role')}
+    await database.exec('set role service_role')
+    try{
+      expect((await database.query(resolve,[codes[0],hash,network])).rows).toEqual([{allowed:true,login_email:emails[0]}])
+      expect((await database.query(resolve,[codes[1],'f'.repeat(64),network])).rows).toEqual([{allowed:true,login_email:emails[1]}])
+    }finally{await database.exec('reset role')}
+    await database.query('select public.owner_set_staff_access($1,$2,false,$3)',[ids.lodgeOne,members[0].user,'Test suspension'])
+    expect((await database.query(resolve,[codes[0],hash,network])).rows).toEqual([{allowed:true,login_email:null}])
+    await database.query('select public.owner_set_staff_access($1,$2,true,$3)',[ids.lodgeOne,members[0].user,'Test restore'])
+    expect((await database.query(resolve,[codes[0],hash,network])).rows).toEqual([{allowed:true,login_email:emails[0]}])
+    await database.query('select public.owner_delete_staff($1,$2)',[ids.lodgeOne,members[0].user])
+    expect((await database.query(resolve,[codes[0],hash,network])).rows).toEqual([{allowed:true,login_email:null}])
+    for(let n=0;n<8;n++)await database.query(resolve,[codes[0],hash,network])
+    expect((await database.query(resolve,[codes[0],hash,network])).rows).toEqual([{allowed:false,login_email:null}])
+  })
+
   it('processes guest QR check-in, verified payment, receipt and checkout without a guest account', async () => {
     const code=crypto.randomUUID();const payRequest=crypto.randomUUID()
     await actAs(database,ids.owner)

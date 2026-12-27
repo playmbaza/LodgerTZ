@@ -65,11 +65,12 @@ function LoginPage() {
     }
     const form = new FormData(event.currentTarget)
     const rawIdentifier = String(form.get('identifier') ?? '').trim()
+    const shortLogin = /^[A-Z][0-9]{4}-R[0-9]{3,19}$/i.test(rawIdentifier) ? rawIdentifier.toUpperCase() : null
     const compactPhone = rawIdentifier.replace(/[\s()-]/g, '')
-    const loginId = rawIdentifier.includes('@') ? rawIdentifier
+    const loginId = shortLogin ?? (rawIdentifier.includes('@') ? rawIdentifier
       : /^0[67]\d{8}$/.test(compactPhone) ? '+255' + compactPhone.slice(1)
       : /^255[67]\d{8}$/.test(compactPhone) ? '+' + compactPhone
-      : compactPhone
+      : compactPhone)
     const password = String(form.get('password') ?? '')
     const nextErrors = {
       identifier: loginId ? undefined : 'Enter your email, login ID or phone number.',
@@ -79,10 +80,20 @@ function LoginPage() {
     if (nextErrors.identifier || nextErrors.password) return
     setBusy(true)
     try {
-      const credentials = loginId.includes('@')
-        ? { email: loginId, password }
-        : { phone: loginId, password }
-      const { data, error: loginError } = await supabase.auth.signInWithPassword(credentials)
+      const signInWithShortId = async () => {
+        const { data: session, error: requestError } = await supabase!.functions.invoke<{access_token: string; refresh_token: string}>('receptionist-login', {
+          body: { loginId, password }
+        })
+        if (requestError) {
+          const response = (requestError as { context?: Response }).context
+          const details = await response?.json().catch(() => null)
+          throw new Error(typeof details?.error === 'string' ? details.error : 'Sign-in temporarily unavailable.')
+        }
+        if (!session?.access_token || !session.refresh_token) throw new Error('Authentication did not return a session.')
+        return supabase!.auth.setSession(session)
+      }
+      const { data, error: loginError } = shortLogin ? await signInWithShortId()
+        : await supabase.auth.signInWithPassword(loginId.includes('@') ? { email: loginId, password } : { phone: loginId, password })
       if (loginError) throw loginError
       if (!data.user) throw new Error('Authentication did not return a user.')
       try {
@@ -106,6 +117,10 @@ function LoginPage() {
     setError(null)
     if (!supabase) {
       setError('Password recovery requires configured Supabase Auth.')
+      return
+    }
+    if (/^[A-Z][0-9]{4}-R[0-9]{3,19}$/i.test(identifier.trim()) || identifier.trim().toLowerCase().endsWith('@lodgeledger.invalid')) {
+      setError('Contact your lodge owner to reset your receptionist password.')
       return
     }
     if (!identifier.trim().includes('@')) {
@@ -136,7 +151,7 @@ function LoginPage() {
           label="Email, login ID or phone"
           type="text"
           autoComplete="username"
-          placeholder="Email or login ID"
+          placeholder="Email or M2026-R001"
           value={identifier}
           onChange={(event) => { setIdentifier(event.target.value); if (fieldErrors.identifier) setFieldErrors((prev) => ({ ...prev, identifier: undefined })) }}
           onBlur={(event) => setFieldErrors((prev) => ({ ...prev, identifier: event.target.value.trim() ? undefined : 'Enter your email, login ID or phone number.' }))}

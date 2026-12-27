@@ -5,6 +5,7 @@ const owner='30000000-0000-4000-8000-000000000001'
 const lodge='10000000-0000-4000-8000-000000000001'
 const requestId='50000000-0000-4000-8000-000000000001'
 const staff='30000000-0000-4000-8000-000000000002'
+const loginId='M2026-R001'
 const payload={lodgeId:lodge,idempotencyKey:requestId,fullName:'Test Receptionist',jobTitle:'Receptionist',employeeNumber:'AB-1',password:'Example-strong123!',phone:'0712345678',idType:'NIDA',idNumber:'TEST-ID-12345'}
 function request(body=payload, token:string|null='owner-session-token', origin='https://lodgeledger-tz.vercel.app') {
   const headers: Record<string,string> = {'content-type':'application/json',origin}
@@ -43,15 +44,15 @@ describe('create-receptionist verified authorization and identity details',()=>{
   it('provisions and finalizes exactly once, returning the same login when retried',async()=>{
     const {handler,getUser,finish,createUser}=setup()
     finish.mockResolvedValueOnce({data:null,errorCode:null})
-      .mockResolvedValueOnce({data:staff,errorCode:null})
-      .mockResolvedValueOnce({data:staff,errorCode:null})
+      .mockResolvedValueOnce({data:loginId,errorCode:null})
+      .mockResolvedValueOnce({data:loginId,errorCode:null})
     const res=await handler(request())
     expect(res.status).toBe(201)
     const login='reception-'+requestId.replaceAll('-','')+'@lodgeledger.invalid'
-    expect(await res.json()).toEqual({login})
+    expect(await res.json()).toEqual({login,loginId})
     expect(res.headers.get('access-control-allow-origin')).toBe('https://lodgeledger-tz.vercel.app')
     const again=await handler(request())
-    expect(again.status).toBe(200);expect(await again.json()).toEqual({login})
+    expect(again.status).toBe(200);expect(await again.json()).toEqual({login,loginId})
     expect(getUser).toHaveBeenCalledWith('owner-session-token')
     expect(createUser).toHaveBeenCalledTimes(1)
     const first=finish.mock.calls[0][0]
@@ -65,7 +66,7 @@ describe('create-receptionist verified authorization and identity details',()=>{
   })
   it('changes request fingerprint if a password or ID changes',async()=>{
     const {handler,finish}=setup()
-    finish.mockResolvedValue({data:staff,errorCode:null})
+    finish.mockResolvedValue({data:loginId,errorCode:null})
     await handler(request())
     await handler(request({...payload,password:'Different-strong123!'}))
     await handler(request({...payload,idNumber:'OTHER-ID'}))

@@ -255,14 +255,14 @@ export function OwnerStaffPage() {
     enabled: Boolean(supabase && selectedLodgeId),
     queryFn: async () => {
       if (!supabase || !selectedLodgeId) throw new Error('Choose a lodge first.')
-      const { data, error: requestError } = await supabase.rpc('owner_staff_directory_v3', { p_lodge: selectedLodgeId })
+      const { data, error: requestError } = await supabase.rpc('owner_staff_directory_v4', { p_lodge: selectedLodgeId })
       if (requestError) throw requestError
       return data
     }
   })
 
   const visibleCreated = createdAccount?.lodgeId === selectedLodgeId ? createdAccount : null
-  const createdStaff = (staffQuery.data ?? []).find((staff) => staff.email === visibleCreated?.login)
+  const createdStaff = (staffQuery.data ?? []).find((staff) => staff.login_id === visibleCreated?.login)
   useEffect(() => {
     if (visibleCreated) successHeading.current?.focus()
   }, [visibleCreated])
@@ -317,11 +317,11 @@ export function OwnerStaffPage() {
         idNumber: String(values.get('idNumber') ?? '').trim(),
         idempotencyKey: requestId.current
       }
-      const data = await invokeStaff<{login: string}>(body)
-      if (typeof data?.login !== 'string') throw new Error('Account setup did not return a sign-in ID. Retry with the same details.')
+      const data = await invokeStaff<{loginId: string}>(body)
+      if (typeof data?.loginId !== 'string') throw new Error('Account setup did not return a sign-in ID. Retry with the same details.')
       requestId.current = crypto.randomUUID()
       form.reset()
-      setCreatedAccount({ login: data.login, name: body.fullName, lodgeId: selectedLodge.id })
+      setCreatedAccount({ login: data.loginId, name: body.fullName, lodgeId: selectedLodge.id })
       await queryClient.invalidateQueries({ queryKey: ['owner-staff', selectedLodgeId] })
     } catch (requestError) {
       setError(getSupabaseError(requestError))
@@ -479,7 +479,7 @@ export function OwnerStaffPage() {
                     {staff.phone && <div><dt>Mobile</dt><dd>{staff.phone}</dd></div>}
                     {staff.id_type && <div><dt>ID</dt><dd>{staff.id_type} {staff.id_reference}</dd></div>}
                   </dl>}
-                  {staff.email && <ReceptionistLogin key={staff.email} login={staff.email} />}
+                  {staff.login_id && <ReceptionistLogin key={staff.login_id} login={staff.login_id} />}
                   {staff.employee_number && <p className="muted-text">Employee no. {staff.employee_number}</p>}
                   {staffAction?.userId === staff.user_id ? <form className="staff-action-form form-stack" key={staffAction.mode} onSubmit={event => void manageStaff(event, staff.user_id, staffAction.mode)}>
                     <h4>{staffAction.mode === 'edit' ? 'Edit receptionist' : staffAction.mode === 'password' ? 'Change password' : 'Delete receptionist?'}</h4>
