@@ -8,6 +8,7 @@ import type { Role } from '../types'
 import { fetchAuthProfile, getSupabaseError, isSupabaseConfigured, supabase } from '../lib/supabase'
 import { ShellSkeleton } from '../components/Skeleton'
 import { AuthLayout } from '../components/AuthLayout'
+import { Brand, SiteFooter } from '../components/Brand'
 import { PasswordField, SubmitButton, TextField } from '../components/FormField'
 
 const GuestHome = lazy(() => import('./guest/GuestHome').then((module) => ({ default: module.GuestHome })))
@@ -71,7 +72,7 @@ function LoginPage() {
       : compactPhone
     const password = String(form.get('password') ?? '')
     const nextErrors = {
-      identifier: loginId ? undefined : 'Enter your email or phone number.',
+      identifier: loginId ? undefined : 'Enter your email, login ID or phone number.',
       password: password ? undefined : 'Enter your password.'
     }
     setFieldErrors(nextErrors)
@@ -126,19 +127,19 @@ function LoginPage() {
     <AuthLayout
       title="Sign in"
       description="Owner and reception access"
-      footer={<><Link to="/">Back to guest home</Link><p>New lodge owner? <Link to="/register">Create your account</Link>. Receptionists receive their login from the lodge owner.</p></>}
+      footer={<><Link to="/">Back to guest home</Link><p>New lodge owner? <Link to="/register">Create your account</Link></p></>}
     >
       {!isSupabaseConfigured && <p className="form-error" role="alert">Authentication is not configured. Check the connection settings.</p>}
       <form className="auth-form" onSubmit={signIn} noValidate>
         <TextField
           name="identifier"
-          label="Email or phone number"
+          label="Email, login ID or phone"
           type="text"
           autoComplete="username"
-          placeholder="you@example.com"
+          placeholder="Email or login ID"
           value={identifier}
           onChange={(event) => { setIdentifier(event.target.value); if (fieldErrors.identifier) setFieldErrors((prev) => ({ ...prev, identifier: undefined })) }}
-          onBlur={(event) => setFieldErrors((prev) => ({ ...prev, identifier: event.target.value.trim() ? undefined : 'Enter your email or phone number.' }))}
+          onBlur={(event) => setFieldErrors((prev) => ({ ...prev, identifier: event.target.value.trim() ? undefined : 'Enter your email, login ID or phone number.' }))}
           error={fieldErrors.identifier}
         />
         <PasswordField
@@ -150,7 +151,6 @@ function LoginPage() {
           error={fieldErrors.password}
         />
         <div className="login-options">
-          <label className="checkbox"><input type="checkbox" /> Remember me</label>
           <button type="button" className="link-button" onClick={() => void sendPasswordReset()}>Forgot password?</button>
         </div>
         <SubmitButton busy={busy} disabled={!isSupabaseConfigured} idle="Sign in" pending="Signing in…" />
@@ -209,25 +209,27 @@ function ProtectedLayout({ allowed }: { allowed: Role[] }) {
     <div className="app-shell">
       {menuOpen && <button className="backdrop" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
       <aside className={menuOpen ? 'sidebar open' : 'sidebar'}>
-        <div className="brand sidebar-brand"><span className="brand-mark">LL</span><div><b>LodgeLedger</b><em>TZ</em></div><button className="icon-button close-menu" onClick={() => setMenuOpen(false)}><X size={18} /></button></div>
-        <nav>{links.map(({ label, to, icon: Icon }) => <button key={to} className={location.pathname === to ? 'nav-link active' : 'nav-link'} onClick={() => { navigate(to); setMenuOpen(false) }}><Icon size={18} /><span>{label}</span></button>)}</nav>
-        <div className="sidebar-foot"><span className="status-dot" /> Authenticated workspace</div>
+        <div className="sidebar-brand"><Brand /><button className="icon-button close-menu" aria-label="Close navigation menu" onClick={() => setMenuOpen(false)}><X size={18} /></button></div>
+        <nav aria-label="Workspace navigation">{links.map(({ label, to, icon: Icon }) => <button key={to} className={location.pathname === to ? 'nav-link active' : 'nav-link'} aria-current={location.pathname === to ? 'page' : undefined} onClick={() => { navigate(to); setMenuOpen(false) }}><Icon size={19} aria-hidden="true" /><span>{label}</span></button>)}</nav>
       </aside>
       <main className="workspace">
         <header className="topbar">
-          <button className="icon-button menu-button" onClick={() => setMenuOpen(true)}><Menu size={20} /></button>
+          <button className="icon-button menu-button" aria-label="Open navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}><Menu size={20} /></button>
           <div><p className="eyebrow">{role === 'LODGE_OWNER' ? 'Owner' : 'Reception'}</p><h1>{title}</h1></div>
           <div className="top-actions">
             <button className="icon-button" title="Change language" onClick={() => { const lang = i18n.language === 'sw' ? 'en' : 'sw'; i18n.changeLanguage(lang); localStorage.setItem('ll-language', lang) }}><Globe2 size={18} /></button>
             <button className="icon-button" title="Toggle theme" onClick={() => { setDark((value) => { localStorage.setItem('ll-theme', value ? 'light' : 'dark'); return !value }) }}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button>
-            <button className="logout-button" onClick={() => void doLogout()}><LogOut size={17} /><span>Log out</span></button>
+            <button className="logout-button" aria-label="Log out" onClick={() => void doLogout()}><LogOut size={17} /><span>Log out</span></button>
           </div>
         </header>
+        <div className="workspace-content">
         {role === 'RECEPTIONIST' && location.pathname !== '/reception/guest-requests' && <Suspense fallback={null}><GuestInboxAlert lodgeId={lodgeId} /></Suspense>}
         {authError && <p className="form-error" role="alert">{authError}</p>}
         <Routes>
           <Route path="*" element={<PortalPage />} />
         </Routes>
+        </div>
+        <SiteFooter />
       </main>
     </div>
   )
@@ -341,10 +343,13 @@ function PortalPage() {
 
 
 function UnauthorizedPage() {
-  return <main className="error-page"><ShieldAlert size={40} /><h1>Unauthorized access</h1><p>Your role does not have permission to view this workspace.</p><a href="/login">Return to login</a></main>
+  return <main className="error-page"><ShieldAlert size={40} /><h1>Unauthorized access</h1><p>Your role does not have permission to view this workspace.</p><a href="/login">Return to login</a><SiteFooter /></main>
 }
 
 export default function App() {
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', localStorage.getItem('ll-theme') === 'dark')
+  }, [])
   return <>
     <AuthSync />
     <Suspense fallback={<ShellSkeleton />}>

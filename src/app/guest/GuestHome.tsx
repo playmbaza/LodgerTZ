@@ -1,6 +1,7 @@
+import { Brand, SiteFooter } from '../../components/Brand'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Building2, LogOut, QrCode, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Building2, LogOut, QrCode } from 'lucide-react'
 import { getSupabaseError, supabase } from '../../lib/supabase'
 import { TextField, SubmitButton } from '../../components/FormField'
 import { GuestSelfService } from './GuestSelfService'
@@ -36,8 +37,7 @@ export function GuestHome({ action = 'home' }: { action?: 'home' | 'checkin' | '
 
   return <main className="guest-flow guest-home">
     <header className="guest-brand">
-      <Link className="brand guest-brand-link" to="/"><span className="brand-mark">LL</span><div><b>LodgeLedger</b><em>TZ</em></div></Link>
-      <ShieldCheck size={21} aria-label="Lodge guest service" />
+      <Link className="guest-brand-link" to="/" aria-label="LodgeLedger home"><Brand /></Link>
     </header>
     <section className="guest-card-shell">
       <div className="guest-intro">
@@ -47,10 +47,10 @@ export function GuestHome({ action = 'home' }: { action?: 'home' | 'checkin' | '
       </div>
       {action === 'home' && <>
         <div className="guest-actions">
-          <Link className="guest-action primary-action guest-link" to="/guest/check-in"><QrCode size={24}/><span><strong>Check In</strong><small>Scan lodge QR code</small></span><ArrowRight size={20}/></Link>
-          <Link className="guest-action guest-link" to="/guest/find-stay"><LogOut size={23}/><span><strong>Check Out / Payment</strong><small>Use your guest ID, download receipts</small></span><ArrowRight size={19}/></Link>
+          <Link className="guest-action primary-action guest-link" to="/guest/check-in"><span className="guest-action-icon"><QrCode size={24} aria-hidden="true"/></span><span><strong>Check In</strong><small>Scan lodge QR code</small></span><ArrowRight size={20} aria-hidden="true"/></Link>
+          <Link className="guest-action guest-link" to="/guest/find-stay"><span className="guest-action-icon"><LogOut size={23} aria-hidden="true"/></span><span><strong>Check Out / Payment</strong><small>Use your guest ID, download receipts</small></span><ArrowRight size={19} aria-hidden="true"/></Link>
         </div>
-        <div className="guest-home-staff"><Link className="guest-action guest-link" to="/login"><Building2 size={23}/><span><strong>Login</strong><small>Owner and reception only</small></span><ArrowRight size={19}/></Link></div>
+        <div className="guest-home-staff"><Link className="guest-action guest-link" to="/login"><span className="guest-action-icon"><Building2 size={23} aria-hidden="true"/></span><span><strong>Login</strong><small>Owner and reception only</small></span><ArrowRight size={19} aria-hidden="true"/></Link></div>
       </>}
       {action === 'checkin' && (supabase ? <GuestQRScanner/> : <p className="form-error" role="alert">Guest services are unavailable. Please visit reception.</p>)}
       {action === 'lookup' && <form className="guest-form" onSubmit={event => void findStay(event)}>
@@ -60,6 +60,6 @@ export function GuestHome({ action = 'home' }: { action?: 'home' | 'checkin' | '
         <SubmitButton busy={busy} disabled={!supabase} idle="Find my stay" pending="Finding your stay…"/>
       </form>}
     </section>
-    <footer className="guest-footer">Need help? Please speak to lodge reception.</footer>
+    <SiteFooter guest />
   </main>
 }

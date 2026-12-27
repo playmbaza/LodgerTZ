@@ -287,6 +287,11 @@ test('owner creates receptionist with contact and ID even after first session to
   await page.addInitScript(value=>localStorage.setItem('sb-guest-test-auth-token',JSON.stringify(value)),session(1))
   await page.setViewportSize({width:390,height:844})
   await page.goto('/owner/staff')
+  await expect(page.getByText('David Mbaza',{exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'Open navigation'}).click()
+  await expect(page.getByRole('navigation',{name:'Workspace navigation'})).toBeVisible()
+  await expect(page.getByRole('button',{name:'Receptionists',exact:true})).toHaveAttribute('aria-current','page')
+  await page.getByRole('button',{name:'Close navigation menu'}).click()
   await page.getByLabel('Full name',{exact:true}).fill('Test Receptionist')
   await page.getByLabel('Mobile number',{exact:true}).fill('0712345678')
   await page.getByLabel('ID type',{exact:true}).selectOption('NIDA')
@@ -312,6 +317,8 @@ test('owner creates receptionist with contact and ID even after first session to
       })).toBe(true)
     }
   }
+  await page.setViewportSize({width:1280,height:900})
+  await page.screenshot({path:'test-results/receptionist-created-desktop.png',fullPage:true})
   await page.setViewportSize({width:390,height:844})
   await page.context().grantPermissions(['clipboard-read','clipboard-write'])
   await success.getByRole('button',{name:'Copy login ID'}).click()

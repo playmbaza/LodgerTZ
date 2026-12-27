@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import { Brand } from './Brand'
 
 type SkeletonProps = {
   width?: CSSProperties['width']
@@ -60,10 +61,7 @@ export function ShellSkeleton() {
   return (
     <div className="app-shell" role="status" aria-label="Loading workspace">
       <aside className="sidebar" aria-hidden="true">
-        <div className="sidebar-brand brand">
-          <Skeleton width={36} height={36} radius={8} />
-          <div style={{ flex: 1 }}><Skeleton width="70%" height={12} /></div>
-        </div>
+        <div className="sidebar-brand"><Brand /></div>
         <div style={{ display: 'grid', gap: 6 }}>
           {Array.from({ length: 7 }, (_, i) => <Skeleton key={i} height={34} radius={8} />)}
         </div>

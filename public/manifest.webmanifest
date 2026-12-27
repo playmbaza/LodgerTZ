@@ -3,7 +3,10 @@
   "short_name": "LodgeLedger",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#102f35",
-  "theme_color": "#087f65",
-  "icons": []
+  "background_color": "#eef2f7",
+  "theme_color": "#12365b",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
 }

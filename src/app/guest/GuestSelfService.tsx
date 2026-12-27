@@ -1,7 +1,8 @@
+import { Brand, SiteFooter } from '../../components/Brand'
 import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, BedDouble, CheckCircle2, ClipboardCheck, Copy, Download, LogOut, ReceiptText, RefreshCw, ShieldCheck, Wallet } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BedDouble, CheckCircle2, ClipboardCheck, Copy, Download, LogOut, ReceiptText, RefreshCw, Wallet } from 'lucide-react'
 import { getSupabaseError, supabase } from '../../lib/supabase'
 import { countryCodeOptions } from '../../lib/countries'
 import { formatTZS } from '../../lib/money'
@@ -83,14 +84,14 @@ export function GuestSelfService({ lodgeIdOverride, initialCode, onReturnHome }:
   }
   const lodgeName=catalog.data?.name
   return <main className="guest-flow">
-    <header className="guest-brand"><Link to="/" className="brand guest-brand-link"><span className="brand-mark">LL</span><div><b>LodgeLedger</b><em>TZ</em></div></Link><ShieldCheck size={20} aria-label="Lodge guest service" /></header>
+    <header className="guest-brand"><Link to="/" className="guest-brand-link" aria-label="LodgeLedger home"><Brand /></Link></header>
     <section className="guest-card-shell">
       {catalog.isPending&&supabase&&mode==='details'?<SkeletonCard lines={4}/>:<>
       <div className="guest-intro">
         <button type="button" className="guest-back" onClick={()=>mode==='rooms'?choose('details'):goHome()}><ArrowLeft size={17}/> Back</button>
         <span className="guest-lodge-name">{lodgeName??'Guest services'}</span>
         <h1>{mode==='details'?'Your details':mode==='rooms'?'Choose your room':'Your guest request'}</h1>
-        {(mode==='details'||mode==='rooms')&&<p>{mode==='details'?'Step 1 of 2':'Step 2 of 2'}</p>}
+        {(mode==='details'||mode==='rooms')&&<div className="guest-step"><span>{mode==='details'?'Step 1 of 2':'Step 2 of 2'}</span><span className="guest-step-track" aria-hidden="true"><span style={{width:mode==='details'?'50%':'100%'}} /></span></div>}
       </div>
       {!supabase&&<p className="form-error" role="alert">Guest services are not configured. Please visit reception.</p>}
       {catalog.error&&<p className="form-error" role="alert">{getSupabaseError(catalog.error)}</p>}
@@ -115,7 +116,7 @@ export function GuestSelfService({ lodgeIdOverride, initialCode, onReturnHome }:
       {error&&<p className="form-error" role="alert">{error}</p>}
       </>}
     </section>
-    <footer className="guest-footer">Need help? Please speak to lodge reception.</footer>
+    <SiteFooter guest />
   </main>
 }
 

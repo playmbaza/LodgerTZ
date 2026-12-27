@@ -26,7 +26,7 @@ export function GuestQRPanel({lodgeId,owner=false}:{lodgeId:string;owner?:boolea
   const settings=useQuery({queryKey:['guest-settings',lodgeId],enabled:Boolean(supabase&&lodgeId),queryFn:async()=>{
     const {data,error}=await supabase!.rpc('guest_access_settings',{p_lodge:lodgeId});if(error)throw error;return data as Settings
   }})
-  useEffect(()=>{let alive=true;QRCode.toDataURL(url,{width:420,margin:3,color:{dark:'#102e2b',light:'#ffffff'}}).then(v=>{if(alive)setQR(v)}).catch(()=>{if(alive)setError('Could not generate QR code.')});return()=>{alive=false}},[url])
+  useEffect(()=>{let alive=true;QRCode.toDataURL(url,{width:420,margin:3,color:{dark:'#12365b',light:'#ffffff'}}).then(v=>{if(alive)setQR(v)}).catch(()=>{if(alive)setError('Could not generate QR code.')});return()=>{alive=false}},[url])
   async function toggle(){
     if(!supabase||!settings.data||busy)return
     setBusy(true);setError('')
