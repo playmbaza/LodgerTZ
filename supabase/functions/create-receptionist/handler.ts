@@ -8,6 +8,8 @@ type Dependencies = {
   url: string; secret: string;
   getUser: (token: string) => Promise<string | null>;
   finish: (args: FinishArgs) => Promise<{ data: string | null; errorCode: string | null }>;
+  authorizeReset?: (actor: string, lodge: string, user: string) => Promise<{ data: string | null; errorCode: string | null }>;
+  resetPassword?: (user: string, password: string) => Promise<{ errorCode: string | null }>;
   createUser: (login: string, password: string, fingerprint: string) => Promise<{ errorCode: string | null }>;
 }
 const allowedOrigins = new Set(["https://lodgeledger-tz.vercel.app", "https://lodgeledger-tz-dmbazzas-projects.vercel.app"]);
@@ -61,9 +63,26 @@ export function createReceptionistHandler(deps: Dependencies) {
         }
         body = JSON.parse(raw + decoder.decode());
       } catch { return failure(400, "Invalid receptionist details."); }
+      if (body && typeof body === "object" && !Array.isArray(body) && (body as Record<string, unknown>).action === "resetPassword") {
+        const b = body as Record<string, unknown>;
+        if (Object.keys(b).some(k => !["action","lodgeId","userId","password"].includes(k))
+          || typeof b.lodgeId !== "string" || !uuid.test(b.lodgeId)
+          || typeof b.userId !== "string" || !uuid.test(b.userId)
+          || typeof b.password !== "string" || b.password.length < 8 || encoder.encode(b.password).length > 72) {
+          return failure(400, "Enter a password of at least 8 characters.");
+        }
+        if (!deps.authorizeReset || !deps.resetPassword) return failure(503, "Password reset is temporarily unavailable.");
+        const permission = await deps.authorizeReset(callerId, b.lodgeId, b.userId);
+        if (permission.errorCode === "42501") return failure(403, "Only the owner of this receptionist’s lodge can change the password.");
+        if (permission.errorCode || permission.data !== b.userId) return failure(503, "Password reset is temporarily unavailable.");
+        const changed = await deps.resetPassword(permission.data, b.password);
+        if (changed.errorCode === "weak_password") return failure(400, "Choose a password that meets the security requirements.");
+        if (changed.errorCode) return failure(503, "Password could not be changed. Please try again.");
+        return reply(200, { success: true });
+      }
       const keys = new Set(["lodgeId","idempotencyKey","fullName","jobTitle","employeeNumber","password","phone","idType","idNumber"]);
       if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(k => !keys.has(k))) {
-        return failure(400, "Only receptionist creation is supported.");
+        return failure(400, "Invalid receptionist operation.");
       }
       const b = body as Record<string, unknown>;
       const field = (k: string) => typeof b[k] === "string" ? (b[k] as string).trim() : "";
@@ -73,10 +92,10 @@ export function createReceptionistHandler(deps: Dependencies) {
       const password = typeof b.password === "string" ? b.password : "";
       if (!uuid.test(lodgeId) || !uuid.test(requestId) || fullName.length < 2 || fullName.length > 120 ||
           !jobTitle || jobTitle.length > 120 || employeeNumber.length > 80 ||
-          password.length < 12 || encoder.encode(password).length > 72 ||
+          password.length < 8 || encoder.encode(password).length > 72 ||
           !/^\+[1-9][0-9]{6,14}$/.test(phone) ||
           !["NIDA","Passport","Voter ID","Driving License"].includes(idType) || idNumber.length < 2 || idNumber.length > 100) {
-        return failure(400, "Enter valid receptionist details, mobile number, ID and a password of at least 12 characters.");
+        return failure(400, "Enter valid receptionist details, mobile number, ID and a password of at least 8 characters.");
       }
       const login = `reception-${requestId.replaceAll("-", "").toLowerCase()}@lodgeledger.invalid`;
       // HMAC protects the personal data and password from offline guessing. The

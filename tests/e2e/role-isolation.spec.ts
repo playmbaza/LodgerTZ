@@ -242,7 +242,7 @@ test('owner creates receptionist with contact and ID even after first session to
   const expiresAt=Math.floor(Date.now()/1000)+3600
   const jwt=(version:number)=>[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:user.id,role:'authenticated',exp:expiresAt,version})).toString('base64url'),'test-signature'].join('.')
   const session=(version:number)=>({access_token:jwt(version),token_type:'bearer',expires_at:expiresAt,expires_in:3600,refresh_token:'test-refresh-token',user})
-  let calls=0;let refreshes=0;let requestId:string|undefined;let created=false;let savedRoom=false;let active=true
+  let calls=0;let refreshes=0;let requestId:string|undefined;let created=false;let savedRoom=false;let active=true;let name='Test Receptionist';let phone='+255712345678';let reset=false
   const login='reception-a1b2c3d4e5f64789aabbccddeeff0011@lodgeledger.invalid'
   await page.route('https://guest-test.supabase.co/**',async route=>{
     const path=new URL(route.request().url()).pathname
@@ -254,14 +254,28 @@ test('owner creates receptionist with contact and ID even after first session to
     }
     if(path==='/rest/v1/profiles')return route.fulfill({json:{role:'LODGE_OWNER',lodge_id:lodge,account_status:'ACTIVE'}})
     if(path==='/rest/v1/lodges')return route.fulfill({json:[{id:lodge,name:'Test Lodge',ward:'Test Ward'}]})
-    if(path==='/rest/v1/rpc/owner_staff_directory_v2')return route.fulfill({json:created?[{id:'staff-record',user_id:staff,full_name:'Test Receptionist',email:login,job_title:'Receptionist',active,phone:'+255712345678',id_type:'NIDA',id_reference:'•••• 3456'}]:[]})
+    if(path==='/rest/v1/rpc/owner_staff_directory_v3')return route.fulfill({json:created?[{id:'staff-record',user_id:staff,full_name:name,email:login,job_title:'Receptionist',active,phone,id_type:'NIDA',id_reference:'•••• 3456',employee_number:'EMP-1'}]:[]})
     if(path==='/rest/v1/rpc/owner_set_staff_access'){
       const body=route.request().postDataJSON()
       expect(body).toMatchObject({p_lodge:lodge,p_user:staff,p_reason:'Access test'})
       active=body.p_active;return route.fulfill({json:null})
     }
+    if(path==='/rest/v1/rpc/owner_update_staff_details'){
+      const body=route.request().postDataJSON()
+      expect(body).toMatchObject({p_lodge:lodge,p_user:staff,p_full_name:'Updated Receptionist',p_phone:'+255712345679',p_id_number:''})
+      name=body.p_full_name;phone=body.p_phone;return route.fulfill({json:null})
+    }
+    if(path==='/rest/v1/rpc/owner_delete_staff'){
+      expect(route.request().postDataJSON()).toEqual({p_lodge:lodge,p_user:staff})
+      created=false;return route.fulfill({json:null})
+    }
     if(path==='/functions/v1/create-receptionist'){
-      calls++;const body=route.request().postDataJSON()
+      const body=route.request().postDataJSON()
+      if(body.action==='resetPassword'){
+        expect(body).toEqual({action:'resetPassword',lodgeId:lodge,userId:staff,password:'Example8'})
+        reset=true;return route.fulfill({json:{success:true}})
+      }
+      calls++
       expect(body).toMatchObject({fullName:'Test Receptionist',phone:'+255712345678',idType:'NIDA',idNumber:'TEST-ID-123456',lodgeId:lodge,password:'StrongExample123!',jobTitle:'Receptionist'})
       if(calls===1){
         requestId=body.idempotencyKey
@@ -340,6 +354,29 @@ test('owner creates receptionist with contact and ID even after first session to
   await page.getByLabel('Reason for access changes').fill('Access test')
   await staffCard.getByRole('button',{name:'Restore access'}).click()
   await expect(staffCard.getByText('Active',{exact:true})).toBeVisible()
+  await staffCard.getByRole('button',{name:'Edit details'}).click()
+  await staffCard.getByLabel('Full name',{exact:true}).fill('Updated Receptionist')
+  await staffCard.getByLabel('Mobile number',{exact:true}).fill('0712345679')
+  await staffCard.getByRole('button',{name:'Save changes'}).click()
+  const edited=page.getByRole('article',{name:'Updated Receptionist'})
+  await expect(edited).toBeVisible()
+  await expect(edited.getByText('+255712345679')).toBeVisible()
+  await edited.getByRole('button',{name:'Change password'}).click()
+  await edited.getByLabel('New password',{exact:true}).fill('Example8')
+  await edited.getByLabel('Confirm new password',{exact:true}).fill('Mismatch8')
+  await edited.getByRole('button',{name:'Save password'}).click()
+  await expect(edited.getByText('Passwords do not match.')).toBeVisible()
+  await edited.getByLabel('Confirm new password',{exact:true}).fill('Example8')
+  await edited.getByRole('button',{name:'Save password'}).click()
+  await expect(page.getByText('Password changed. Share the new password privately.')).toBeVisible()
+  expect(reset).toBe(true)
+  await edited.getByRole('button',{name:'Delete',exact:true}).click()
+  await edited.getByRole('button',{name:'Cancel'}).click()
+  await expect(edited).toBeVisible()
+  await edited.getByRole('button',{name:'Delete',exact:true}).click()
+  await edited.getByRole('button',{name:'Confirm delete'}).click()
+  await expect(edited).toHaveCount(0)
+  await expect(page.getByText('Receptionist removed. Historical records are retained.')).toBeVisible()
   await page.goto('/owner/rooms')
   const types=page.getByRole('combobox',{name:'Room type',exact:true})
   await expect(types).toBeEnabled()

@@ -10,7 +10,7 @@ import { normalizeGuestPhone } from '../lib/companion'
 import { EmptyState } from '../components/EmptyState'
 import { StatusPill } from '../components/StatusPill'
 import { SkeletonCard } from '../components/Skeleton'
-import { Check, CheckCircle2, Copy, Plus } from 'lucide-react'
+import { Check, CheckCircle2, Copy, KeyRound, Pencil, Plus, Trash2 } from 'lucide-react'
 
 const passwordPattern = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/
 
@@ -232,6 +232,9 @@ export function OwnerStaffPage() {
   const [createdAccount, setCreatedAccount] = useState<{ login: string; name: string; lodgeId: string } | null>(null)
   const successHeading = useRef<HTMLHeadingElement>(null)
   const [staffReason, setStaffReason] = useState('')
+  const [staffAction, setStaffAction] = useState<{ userId: string; mode: 'edit' | 'password' | 'delete' } | null>(null)
+  const [staffError, setStaffError] = useState<string | null>(null)
+  const [staffMessage, setStaffMessage] = useState<string | null>(null)
 
   const lodgesQuery = useQuery({
     queryKey: ['owner-lodges'],
@@ -252,7 +255,7 @@ export function OwnerStaffPage() {
     enabled: Boolean(supabase && selectedLodgeId),
     queryFn: async () => {
       if (!supabase || !selectedLodgeId) throw new Error('Choose a lodge first.')
-      const { data, error: requestError } = await supabase.rpc('owner_staff_directory_v2', { p_lodge: selectedLodgeId })
+      const { data, error: requestError } = await supabase.rpc('owner_staff_directory_v3', { p_lodge: selectedLodgeId })
       if (requestError) throw requestError
       return data
     }
@@ -263,6 +266,29 @@ export function OwnerStaffPage() {
   useEffect(() => {
     if (visibleCreated) successHeading.current?.focus()
   }, [visibleCreated])
+
+  // Supabase Auth credentials are only changed by the authenticated server handler.
+  const invokeStaff = async <T,>(body: Record<string, unknown>): Promise<T> => {
+    if (!supabase) throw new Error('Supabase is not configured.')
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
+    if (sessionError || !sessionData.session?.access_token) throw new Error('Your session has expired. Sign in again.')
+    const invoke = (accessToken: string) => supabase!.functions.invoke<T>('create-receptionist', {
+      body, headers: { Authorization: 'Bearer ' + accessToken }
+    })
+    let result = await invoke(sessionData.session.access_token)
+    if (result.error && (result.error as { context?: Response }).context?.status === 401) {
+      const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession()
+      if (refreshError || !refreshed.session?.access_token) throw new Error('Your session has expired. Sign in again.')
+      result = await invoke(refreshed.session.access_token)
+    }
+    if (result.error) {
+      const response = (result.error as { context?: Response }).context
+      const details = await response?.json().catch(() => null)
+      throw new Error(typeof details?.error === 'string' ? details.error : getSupabaseError(result.error))
+    }
+    if (!result.data) throw new Error('The server did not confirm the operation.')
+    return result.data
+  }
 
   const createAccess = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -291,24 +317,7 @@ export function OwnerStaffPage() {
         idNumber: String(values.get('idNumber') ?? '').trim(),
         idempotencyKey: requestId.current
       }
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
-      if (sessionError || !sessionData.session?.access_token) throw new Error('Your session has expired. Sign in again.')
-      const invoke = (accessToken: string) => supabase!.functions.invoke<{login: string}>('create-receptionist', {
-        body, headers: { Authorization: 'Bearer ' + accessToken }
-      })
-      let result = await invoke(sessionData.session.access_token)
-      if (result.error && (result.error as { context?: Response }).context?.status === 401) {
-        // Retry only an authentication failure, using the SAME idempotency key.
-        const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession()
-        if (refreshError || !refreshed.session?.access_token) throw new Error('Your session has expired. Sign in again.')
-        result = await invoke(refreshed.session.access_token)
-      }
-      const { data, error: createError } = result
-      if (createError) {
-        const response = (createError as { context?: Response }).context
-        const result = await response?.json().catch(() => null)
-        throw new Error(typeof result?.error === 'string' ? result.error : getSupabaseError(createError))
-      }
+      const data = await invokeStaff<{login: string}>(body)
       if (typeof data?.login !== 'string') throw new Error('Account setup did not return a sign-in ID. Retry with the same details.')
       requestId.current = crypto.randomUUID()
       form.reset()
@@ -322,27 +331,70 @@ export function OwnerStaffPage() {
   }
 
   const setAccess = async (userId: string, active: boolean) => {
-    if (!supabase || !selectedLodgeId) return
+    if (!supabase || !selectedLodgeId || busy) return
     if (staffReason.trim().length < 3) {
-      setError('Add a short reason before changing access.')
+      setStaffError('Add a short reason before changing access.')
       return
     }
     setBusy(true)
-    setError(null)
-    setMessage(null)
+    setStaffError(null)
+    setStaffMessage(null)
     try {
       const { error: requestError } = await supabase.rpc('owner_set_staff_access', {
-        p_lodge: selectedLodgeId,
-        p_user: userId,
-        p_active: active,
-        p_reason: staffReason.trim()
+        p_lodge: selectedLodgeId, p_user: userId, p_active: active, p_reason: staffReason.trim()
       })
       if (requestError) throw requestError
       setStaffReason('')
-      setMessage(active ? 'Access restored.' : 'Access suspended.')
+      setStaffMessage(active ? 'Access restored.' : 'Access suspended.')
       await queryClient.invalidateQueries({ queryKey: ['owner-staff', selectedLodgeId] })
     } catch (requestError) {
-      setError(getSupabaseError(requestError))
+      setStaffError(getSupabaseError(requestError))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const openStaffAction = (userId: string, mode: 'edit' | 'password' | 'delete') => {
+    setStaffAction({ userId, mode })
+    setStaffError(null)
+    setStaffMessage(null)
+  }
+
+  const manageStaff = async (event: React.FormEvent<HTMLFormElement>, userId: string, mode: 'edit' | 'password' | 'delete') => {
+    event.preventDefault()
+    if (!supabase || !selectedLodgeId || busy) return
+    const values = new FormData(event.currentTarget)
+    const field = (key: string) => String(values.get(key) ?? '').trim()
+    setBusy(true)
+    setStaffError(null)
+    setStaffMessage(null)
+    try {
+      if (mode === 'edit') {
+        const phone = normalizeGuestPhone(field('phone'))
+        if (!/^\+[1-9]\d{6,14}$/.test(phone)) throw new Error('Enter a valid mobile number with country code.')
+        const { error } = await supabase.rpc('owner_update_staff_details', {
+          p_lodge: selectedLodgeId, p_user: userId, p_full_name: field('fullName'),
+          p_phone: phone, p_job_title: field('jobTitle'), p_employee_number: field('employeeNumber'),
+          p_id_type: field('idType'), p_id_number: field('idNumber')
+        })
+        if (error) throw error
+        setStaffMessage('Receptionist details updated.')
+      } else if (mode === 'password') {
+        const password = String(values.get('password') ?? '')
+        if (password !== String(values.get('confirmation') ?? '')) throw new Error('Passwords do not match.')
+        const result = await invokeStaff<{success: boolean}>({ action: 'resetPassword', lodgeId: selectedLodgeId, userId, password })
+        if (!result.success) throw new Error('Password change was not confirmed.')
+        setStaffMessage('Password changed. Share the new password privately.')
+      } else {
+        const { error } = await supabase.rpc('owner_delete_staff', { p_lodge: selectedLodgeId, p_user: userId })
+        if (error) throw error
+        setCreatedAccount(null)
+        setStaffMessage('Receptionist removed. Historical records are retained.')
+      }
+      setStaffAction(null)
+      await queryClient.invalidateQueries({ queryKey: ['owner-staff', selectedLodgeId] })
+    } catch (requestError) {
+      setStaffError(getSupabaseError(requestError))
     } finally {
       setBusy(false)
     }
@@ -360,6 +412,9 @@ export function OwnerStaffPage() {
         setChosenLodge(event.target.value)
         setCreatedAccount(null)
         setStaffReason('')
+        setStaffAction(null)
+        setStaffError(null)
+        setStaffMessage(null)
         setError(null)
         setMessage(null)
         requestId.current = crypto.randomUUID()
@@ -392,8 +447,8 @@ export function OwnerStaffPage() {
           <TextField name="phone" label="Mobile number" type="tel" required maxLength={25} placeholder="+255…" autoComplete="off" />
           <SelectField name="idType" label="ID type" options={['NIDA', 'Passport', 'Voter ID', 'Driving License']} defaultValue="NIDA" required />
           <TextField name="idNumber" label="ID number" required minLength={2} maxLength={100} autoComplete="off" />
-          <PasswordField name="password" label="Initial password" required minLength={12} maxLength={72}
-            autoComplete="new-password" hint="Use at least 12 characters. If you retry after an error, use the same password." />
+          <PasswordField name="password" label="Initial password" required minLength={8} maxLength={72}
+            autoComplete="new-password" hint="Use at least 8 characters. If you retry after an error, use the same password." />
           <TextField name="jobTitle" label="Job title" defaultValue="Receptionist" required maxLength={120} />
           <TextField name="employeeNumber" label="Employee number (optional)" maxLength={80} />
         </div>
@@ -403,6 +458,8 @@ export function OwnerStaffPage() {
 
     <section className="panel staff-directory" aria-labelledby="staff-directory-title">
       <h2 className="panel-title" id="staff-directory-title">Receptionists{selectedLodge ? ` at ${selectedLodge.name}` : ''}</h2>
+      {staffMessage && <p className="form-success" role="status">{staffMessage}</p>}
+      {staffError && !staffAction && <p className="form-error" role="alert">{staffError}</p>}
       {staffQuery.error ? <div className="staff-directory-error"><p className="form-error" role="alert">{getSupabaseError(staffQuery.error)}</p><button className="secondary" type="button" onClick={() => void staffQuery.refetch()}>Retry</button></div>
         : staffQuery.isPending
           ? <SkeletonCard lines={3} />
@@ -423,7 +480,33 @@ export function OwnerStaffPage() {
                     {staff.id_type && <div><dt>ID</dt><dd>{staff.id_type} {staff.id_reference}</dd></div>}
                   </dl>}
                   {staff.email && <ReceptionistLogin key={staff.email} login={staff.email} />}
-                  <button className="secondary staff-access-button" type="button" disabled={busy} onClick={() => void setAccess(staff.user_id, !staff.active)}>{staff.active ? 'Suspend access' : 'Restore access'}</button>
+                  {staff.employee_number && <p className="muted-text">Employee no. {staff.employee_number}</p>}
+                  {staffAction?.userId === staff.user_id ? <form className="staff-action-form form-stack" key={staffAction.mode} onSubmit={event => void manageStaff(event, staff.user_id, staffAction.mode)}>
+                    <h4>{staffAction.mode === 'edit' ? 'Edit receptionist' : staffAction.mode === 'password' ? 'Change password' : 'Delete receptionist?'}</h4>
+                    {staffError && <p className="form-error" role="alert">{staffError}</p>}
+                    {staffAction.mode === 'edit' && <div className="form-grid">
+                      <TextField name="fullName" label="Full name" defaultValue={staff.full_name ?? ''} required minLength={2} maxLength={120} autoComplete="off" />
+                      <TextField name="phone" label="Mobile number" defaultValue={staff.phone ?? ''} type="tel" required maxLength={25} autoComplete="off" />
+                      <SelectField name="idType" label="ID type" options={['NIDA', 'Passport', 'Voter ID', 'Driving License']} defaultValue={staff.id_type ?? 'NIDA'} required />
+                      <TextField name="idNumber" label="New ID number (optional)" placeholder={staff.id_reference ?? ''} hint="Leave blank to keep the existing ID." minLength={2} maxLength={100} autoComplete="off" />
+                      <TextField name="jobTitle" label="Job title" defaultValue={staff.job_title} required maxLength={120} />
+                      <TextField name="employeeNumber" label="Employee number (optional)" defaultValue={staff.employee_number ?? ''} maxLength={80} />
+                    </div>}
+                    {staffAction.mode === 'password' && <>
+                      <PasswordField name="password" label="New password" required minLength={8} maxLength={72} autoComplete="new-password" hint="At least 8 characters." />
+                      <PasswordField name="confirmation" label="Confirm new password" required minLength={8} maxLength={72} autoComplete="new-password" />
+                    </>}
+                    {staffAction.mode === 'delete' && <p>This removes sign-in access permanently. Existing guest, payment and audit records will be kept.</p>}
+                    <div className="staff-actions">
+                      <SubmitButton busy={busy} className={staffAction.mode === 'delete' ? 'danger' : 'primary'} idle={staffAction.mode === 'edit' ? 'Save changes' : staffAction.mode === 'password' ? 'Save password' : 'Confirm delete'} pending="Saving…" />
+                      <button type="button" className="secondary" disabled={busy} onClick={() => { setStaffAction(null); setStaffError(null) }}>Cancel</button>
+                    </div>
+                  </form> : <div className="staff-actions">
+                    <button className="secondary staff-access-button" type="button" disabled={busy} onClick={() => openStaffAction(staff.user_id, 'edit')}><Pencil size={16} aria-hidden="true" /> Edit details</button>
+                    <button className="secondary staff-access-button" type="button" disabled={busy} onClick={() => openStaffAction(staff.user_id, 'password')}><KeyRound size={16} aria-hidden="true" /> Change password</button>
+                    <button className="secondary staff-access-button" type="button" disabled={busy} onClick={() => void setAccess(staff.user_id, !staff.active)}>{staff.active ? 'Suspend access' : 'Restore access'}</button>
+                    <button className="danger staff-access-button" type="button" disabled={busy} onClick={() => openStaffAction(staff.user_id, 'delete')}><Trash2 size={16} aria-hidden="true" /> Delete</button>
+                  </div>}
                 </article>)}
               </div>
             </>}

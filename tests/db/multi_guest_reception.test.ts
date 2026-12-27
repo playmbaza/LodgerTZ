@@ -266,6 +266,60 @@ describe('Multi-guest and reception-completion workflows', () => {
     try{await expect(database.query('select * from public.owner_staff_directory_v2($1)',[ids.lodgeOne])).rejects.toThrow(/owner access/i)}finally{await database.exec('reset role')}
   })
 
+  it('allows only the owner to edit, reset and permanently remove their receptionist', async () => {
+    const user='30000000-0000-4000-8000-000000000078'
+    const login='reception-'+'8'.repeat(32)+'@lodgeledger.invalid'
+    const fingerprint='c'.repeat(64)
+    await database.query("insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values($1,$2,now(),jsonb_build_object('owner_receptionist_fingerprint',$3::text))",[user,login,fingerprint])
+    await database.query('select public.finish_owner_receptionist_account_v2($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+      [ids.owner,ids.lodgeOne,login,fingerprint,'Edit Staff','Receptionist','EMP-2','+255712345678','NIDA','IDENTITY-123456'])
+    const edit='select public.owner_update_staff_details($1,$2,$3,$4,$5,$6,$7,$8)'
+    const args=[ids.lodgeOne,user,'Edited Staff','+255712345679','Front desk','EMP-3','NIDA','']
+    const reset='select public.authorize_owner_staff_password_reset($1,$2,$3) as target'
+    const remove='select public.owner_delete_staff($1,$2)'
+    await actAs(database,ids.receptionist)
+    await database.exec('set role authenticated')
+    try {
+      await expect(database.query(edit,args)).rejects.toMatchObject({code:'42501'})
+      await expect(database.query(remove,[ids.lodgeOne,user])).rejects.toMatchObject({code:'42501'})
+      await expect(database.query(reset,[ids.owner,ids.lodgeOne,user])).rejects.toMatchObject({code:'42501'})
+    } finally {await database.exec('reset role')}
+    await actAs(database,ids.owner)
+    await database.exec('set role authenticated')
+    try {
+      await expect(database.query(edit,[ids.lodgeTwo,...args.slice(1)])).rejects.toMatchObject({code:'42501'})
+      await expect(database.query(edit,[...args.slice(0,6),'Passport',''])).rejects.toMatchObject({code:'22023'})
+      await database.query(edit,args)
+      let rows=(await database.query('select * from public.owner_staff_directory_v3($1)',[ids.lodgeOne])).rows as Record<string,unknown>[]
+      expect(rows.find(r=>r.user_id===user)).toMatchObject({full_name:'Edited Staff',phone:'+255712345679',employee_number:'EMP-3',job_title:'Front desk',id_reference:'•••• 3456'})
+      await database.query(edit,[...args.slice(0,6),'Passport','PASSPORT-9876'])
+      rows=(await database.query('select * from public.owner_staff_directory_v3($1)',[ids.lodgeOne])).rows as Record<string,unknown>[]
+      expect(rows.find(r=>r.user_id===user)).toMatchObject({id_type:'Passport',id_reference:'•••• 9876'})
+      expect(JSON.stringify(rows)).not.toContain('PASSPORT-9876')
+    }finally{await database.exec('reset role')}
+    await database.exec('set role service_role')
+    try {
+      await expect(database.query(reset,[ids.receptionist,ids.lodgeOne,user])).rejects.toMatchObject({code:'42501'})
+      await expect(database.query(reset,[ids.owner,ids.lodgeTwo,user])).rejects.toMatchObject({code:'42501'})
+      expect((await database.query(reset,[ids.owner,ids.lodgeOne,user])).rows).toEqual([{target:user}])
+    }finally{await database.exec('reset role')}
+    await database.exec('set role authenticated')
+    try {
+      await database.query(remove,[ids.lodgeOne,user])
+      const rows=(await database.query('select * from public.owner_staff_directory_v3($1)',[ids.lodgeOne])).rows as Record<string,unknown>[]
+      expect(rows.some(r=>r.user_id===user)).toBe(false)
+      await expect(database.query('select public.owner_set_staff_access($1,$2,true,$3)',[ids.lodgeOne,user,'Restore'])).rejects.toMatchObject({code:'42501'})
+      await expect(database.query(edit,args)).rejects.toMatchObject({code:'42501'})
+      await actAs(database,user)
+      expect((await database.query('select id from public.rooms')).rows).toHaveLength(0)
+    }finally{await database.exec('reset role')}
+    expect((await database.query('select account_status from public.profiles where user_id=$1',[user])).rows).toEqual([{account_status:'DISABLED'}])
+    expect((await database.query('select status from public.lodge_memberships where user_id=$1',[user])).rows).toEqual([{status:'REVOKED'}])
+    expect((await database.query('select id from auth.users where id=$1',[user])).rows).toEqual([{id:user}])
+    await database.exec('set role service_role')
+    try{await expect(database.query(reset,[ids.owner,ids.lodgeOne,user])).rejects.toMatchObject({code:'42501'})}finally{await database.exec('reset role')}
+  })
+
   it('processes guest QR check-in, verified payment, receipt and checkout without a guest account', async () => {
     const code=crypto.randomUUID();const payRequest=crypto.randomUUID()
     await actAs(database,ids.owner)

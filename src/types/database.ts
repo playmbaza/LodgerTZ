@@ -187,6 +187,9 @@ export interface Database {
       owner_stay_ledger: { Args: { p_lodge: string; p_limit: number }; Returns: { stay_id: string; room: string; check_in: string; check_out: string | null; booked: number; paid: number }[] }
       owner_staff_directory: { Args: { p_lodge: string }; Returns: { id: string; user_id: string; full_name: string | null; email: string | null; job_title: string; active: boolean }[] }
       owner_staff_directory_v2: { Args: { p_lodge: string }; Returns: { id: string; user_id: string; full_name: string | null; email: string | null; job_title: string; active: boolean; phone: string | null; id_type: string | null; id_reference: string | null }[] }
+      owner_staff_directory_v3: { Args: { p_lodge: string }; Returns: { id: string; user_id: string; full_name: string | null; email: string | null; job_title: string; active: boolean; phone: string | null; id_type: string | null; id_reference: string | null; employee_number: string | null }[] }
+      owner_update_staff_details: { Args: { p_lodge: string; p_user: string; p_full_name: string; p_phone: string; p_job_title: string; p_employee_number: string; p_id_type: string; p_id_number: string }; Returns: undefined }
+      owner_delete_staff: { Args: { p_lodge: string; p_user: string }; Returns: undefined }
 
       check_in: {
         Args: {

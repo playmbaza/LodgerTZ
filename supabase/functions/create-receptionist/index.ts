@@ -23,6 +23,18 @@ Deno.serve(async (request: Request) => {
       const { data, error } = await admin.rpc("finish_owner_receptionist_account_v2", args);
       return { data: data as string | null, errorCode: error?.code ?? (error ? "unknown" : null) };
     },
+    authorizeReset: async (actor, lodge, user) => {
+      if (!admin) throw new Error("Backend unavailable");
+      const { data, error } = await admin.rpc("authorize_owner_staff_password_reset", {
+        p_actor: actor, p_lodge: lodge, p_user: user
+      });
+      return { data: data as string | null, errorCode: error?.code ?? (error ? "unknown" : null) };
+    },
+    resetPassword: async (user, password) => {
+      if (!admin) throw new Error("Backend unavailable");
+      const { error } = await admin.auth.admin.updateUserById(user, { password });
+      return { errorCode: error?.code ?? (error ? "unknown" : null) };
+    },
     createUser: async (login, password, fingerprint) => {
       if (!admin) throw new Error("Backend unavailable");
       const { error } = await admin.auth.admin.createUser({

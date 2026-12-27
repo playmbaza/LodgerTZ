@@ -15,8 +15,10 @@ function setup() {
   const getUser=vi.fn<Parameters<typeof createReceptionistHandler>[0]['getUser']>(async ()=>owner)
   const finish=vi.fn<Parameters<typeof createReceptionistHandler>[0]['finish']>(async ()=>({data:null,errorCode:null}))
   const createUser=vi.fn<Parameters<typeof createReceptionistHandler>[0]['createUser']>(async ()=>({errorCode:null}))
-  const handler=createReceptionistHandler({url:'https://test.supabase.co',secret:'test-secret',getUser,finish,createUser})
-  return {handler,getUser,finish,createUser}
+  const authorizeReset=vi.fn(async (...args:[string,string,string]):Promise<{data:string|null;errorCode:string|null}>=>({data:args[2],errorCode:null}))
+  const resetPassword=vi.fn(async (...args:[string,string]):Promise<{errorCode:string|null}>=>({errorCode:args[1] ? null : "unknown"}))
+  const handler=createReceptionistHandler({url:'https://test.supabase.co',secret:'test-secret',getUser,finish,createUser,authorizeReset,resetPassword})
+  return {handler,getUser,finish,createUser,authorizeReset,resetPassword}
 }
 describe('create-receptionist verified authorization and identity details',()=>{
   it('rejects missing or invalid bearer tokens before reading or creating an account',async()=>{
@@ -70,4 +72,25 @@ describe('create-receptionist verified authorization and identity details',()=>{
     const fingerprints=finish.mock.calls.map(([args])=>args.p_fingerprint)
     expect(new Set(fingerprints).size).toBe(3)
   })
+  it('resets credentials only after the verified owner is authorized for the target lodge', async()=>{
+    const {handler,getUser,authorizeReset,resetPassword,createUser}=setup()
+    const body={action:'resetPassword',lodgeId:lodge,userId:staff,password:'Example8'}
+    expect((await handler(request(body as unknown as typeof payload,null))).status).toBe(401)
+    authorizeReset.mockResolvedValueOnce({data:null,errorCode:'42501'})
+    expect((await handler(request(body as unknown as typeof payload))).status).toBe(403)
+    expect(resetPassword).not.toHaveBeenCalled()
+    const response=await handler(request(body as unknown as typeof payload))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({success:true})
+    expect(getUser).toHaveBeenCalledWith('owner-session-token')
+    expect(authorizeReset).toHaveBeenCalledWith(owner,lodge,staff)
+    expect(resetPassword).toHaveBeenCalledWith(staff,'Example8')
+    expect(createUser).not.toHaveBeenCalled()
+    for(const invalid of [{...body,password:'short'}, {...body,actorId:owner}]){
+      expect((await handler(request(invalid as unknown as typeof payload))).status).toBe(400)
+    }
+    resetPassword.mockResolvedValueOnce({errorCode:'weak_password'})
+    expect((await handler(request(body as unknown as typeof payload))).status).toBe(400)
+  })
+
 })
