@@ -269,7 +269,7 @@ export function ShiftPage({ lodgeId }: { lodgeId: string }) {
     setOpenAttempt(next)
     setBusy(true)
     try {
-      const { error: rpcError } = await requireSupabase().rpc('open_staff_shift', { p_opening_cash: amount, p_request: next.id })
+      const { error: rpcError } = await requireSupabase().rpc('open_staff_shift_v2', { p_lodge: lodgeId, p_opening_cash: amount, p_request: next.id })
       if (rpcError) throw rpcError
       setOpenAttempt(null)
       setCloseResult(null)

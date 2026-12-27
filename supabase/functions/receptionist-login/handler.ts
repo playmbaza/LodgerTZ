@@ -7,7 +7,7 @@ type Dependencies = {
 }
 const origins = new Set(["https://lodgeledger-tz.vercel.app", "https://lodgeledger-tz-dmbazzas-projects.vercel.app"]);
 const encoder = new TextEncoder();
-const codePattern = /^[A-Z][0-9]{4}-R[0-9]{3,19}$/;
+const codePattern = /^[A-Z][0-9]{4}-(R[0-9]{3,19}|OWN-[0-9]{3,19})$/;
 const MAX_BODY=2048;
 const dummyEmail="unassigned-reception-login@lodgeledger.invalid";
 export function receptionistLoginHandler(deps: Dependencies) {

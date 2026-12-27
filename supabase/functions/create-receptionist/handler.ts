@@ -8,6 +8,7 @@ type Dependencies = {
   url: string; secret: string;
   getUser: (token: string) => Promise<string | null>;
   finish: (args: FinishArgs) => Promise<{ data: string | null; errorCode: string | null }>;
+  changeEmail?: (actor: string, lodge: string, user: string, email: string) => Promise<{ errorCode: string | null }>;
   authorizeReset?: (actor: string, lodge: string, user: string) => Promise<{ data: string | null; errorCode: string | null }>;
   resetPassword?: (user: string, password: string) => Promise<{ errorCode: string | null }>;
   createUser: (login: string, password: string, fingerprint: string) => Promise<{ errorCode: string | null }>;
@@ -63,6 +64,21 @@ export function createReceptionistHandler(deps: Dependencies) {
         }
         body = JSON.parse(raw + decoder.decode());
       } catch { return failure(400, "Invalid receptionist details."); }
+      if (body && typeof body === "object" && !Array.isArray(body) && (body as Record<string, unknown>).action === "setEmail") {
+        const b = body as Record<string, unknown>;
+        const email=typeof b.email==="string"?b.email.trim().toLowerCase():"";
+        if (Object.keys(b).some(k=>!["action","lodgeId","userId","email"].includes(k))
+          || typeof b.lodgeId!=="string" || !uuid.test(b.lodgeId) || typeof b.userId!=="string" || !uuid.test(b.userId)
+          || email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.endsWith(".invalid")) {
+          return failure(400,"Enter a valid receptionist email.");
+        }
+        if (!deps.changeEmail)return failure(503,"Login email change is temporarily unavailable.");
+        const changed=await deps.changeEmail(callerId,b.lodgeId,b.userId,email);
+        if(changed.errorCode==="42501")return failure(403,"Only the receptionist’s lodge owner can set login email.");
+        if(["23505","email_exists","user_already_exists"].includes(changed.errorCode??""))return failure(409,"This email is already in use.");
+        if(changed.errorCode)return failure(503,"Email change was not confirmed. Please try again.");
+        return reply(200,{success:true});
+      }
       if (body && typeof body === "object" && !Array.isArray(body) && (body as Record<string, unknown>).action === "resetPassword") {
         const b = body as Record<string, unknown>;
         if (Object.keys(b).some(k => !["action","lodgeId","userId","password"].includes(k))

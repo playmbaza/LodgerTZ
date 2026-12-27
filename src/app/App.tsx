@@ -1,7 +1,7 @@
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BarChart3, BedDouble, Building2, ClipboardCheck, DollarSign, Globe2, LayoutDashboard, LogOut, Menu, Moon, ReceiptText, ShieldAlert, Sun, Users, WalletCards, X } from 'lucide-react'
 import { useAppStore } from '../stores/appStore'
 import type { Role } from '../types'
@@ -19,6 +19,7 @@ const GuestQRPanel = lazy(() => import('./guest/GuestOperations').then((module) 
 const OwnerSignupPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.OwnerSignupPage })))
 const OwnerWorkspace = lazy(() => import('./owner/OwnerWorkspace').then((module) => ({ default: module.OwnerWorkspace })))
 const OwnerOnboardingPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.OwnerOnboardingPage })))
+const OwnerLodgesPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.OwnerLodgesPage })))
 const OwnerStaffPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.OwnerStaffPage })))
 const SetPasswordPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.SetPasswordPage })))
 const ReceptionDashboard = lazy(() => import('./reception/ReceptionWorkspace').then((module) => ({ default: module.ReceptionDashboard })))
@@ -37,7 +38,7 @@ const roleLinks: Record<Role, { label: string; to: string; icon: typeof LayoutDa
     ['Payments', '/reception/payments', WalletCards], ['Receipts', '/reception/receipts', ReceiptText], ['Shift', '/reception/shift', DollarSign]
   ].map(([label, to, icon]) => ({ label: String(label), to: String(to), icon: icon as typeof LayoutDashboard })),
   LODGE_OWNER: [
-    ['Dashboard', '/owner/dashboard', LayoutDashboard], ['Rooms', '/owner/rooms', BedDouble],
+    ['Dashboard', '/owner/dashboard', LayoutDashboard], ['Lodges', '/owner/lodges', Building2], ['Rooms', '/owner/rooms', BedDouble],
     ['Guest ledger', '/owner/guest-ledger', Users], ['Revenue & reports', '/owner/revenue', BarChart3],
     ['Receptionists', '/owner/staff', Users], ['Guest QR', '/owner/guest-qr', ReceiptText], ['Settings', '/owner/settings', Building2]
   ].map(([label, to, icon]) => ({ label: String(label), to: String(to), icon: icon as typeof LayoutDashboard }))
@@ -65,7 +66,7 @@ function LoginPage() {
     }
     const form = new FormData(event.currentTarget)
     const rawIdentifier = String(form.get('identifier') ?? '').trim()
-    const shortLogin = /^[A-Z][0-9]{4}-R[0-9]{3,19}$/i.test(rawIdentifier) ? rawIdentifier.toUpperCase() : null
+    const shortLogin = /^[A-Z][0-9]{4}-(R[0-9]{3,19}|OWN-[0-9]{3,19})$/i.test(rawIdentifier) ? rawIdentifier.toUpperCase() : null
     const compactPhone = rawIdentifier.replace(/[\s()-]/g, '')
     const loginId = shortLogin ?? (rawIdentifier.includes('@') ? rawIdentifier
       : /^0[67]\d{8}$/.test(compactPhone) ? '+255' + compactPhone.slice(1)
@@ -119,6 +120,10 @@ function LoginPage() {
       setError('Password recovery requires configured Supabase Auth.')
       return
     }
+    if (/^[A-Z][0-9]{4}-OWN-[0-9]{3,19}$/i.test(identifier.trim())) {
+      setError('Enter your registered owner email to reset your password.')
+      return
+    }
     if (/^[A-Z][0-9]{4}-R[0-9]{3,19}$/i.test(identifier.trim()) || identifier.trim().toLowerCase().endsWith('@lodgeledger.invalid')) {
       setError('Contact your lodge owner to reset your receptionist password.')
       return
@@ -151,7 +156,7 @@ function LoginPage() {
           label="Email, login ID or phone"
           type="text"
           autoComplete="username"
-          placeholder="Email or M2026-R001"
+          placeholder="Email or staff / owner ID"
           value={identifier}
           onChange={(event) => { setIdentifier(event.target.value); if (fieldErrors.identifier) setFieldErrors((prev) => ({ ...prev, identifier: undefined })) }}
           onBlur={(event) => setFieldErrors((prev) => ({ ...prev, identifier: event.target.value.trim() ? undefined : 'Enter your email, login ID or phone number.' }))}
@@ -189,6 +194,27 @@ function ProtectedLayout({ allowed }: { allowed: Role[] }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [dark, setDark] = useState(localStorage.getItem('ll-theme') === 'dark')
   const { i18n } = useTranslation()
+  const setProfile = useAppStore(state => state.setAuthenticatedProfile)
+  const [switching, setSwitching] = useState(false)
+  const identity = useQuery({
+    queryKey: ['portal-login-id', role], enabled: Boolean(supabase && role && accountStatus === 'ACTIVE'),
+    queryFn: async () => { const { data, error } = await supabase!.rpc('my_portal_login_id', {}); if (error) throw error; return data }
+  })
+  const lodgeOptions = useQuery({
+    queryKey: ['portal-lodges', role, lodgeId], enabled: Boolean(supabase && role && lodgeId),
+    queryFn: async () => { const {data,error}=await supabase!.from('lodges').select('id,name').order('name'); if(error)throw error; return data }
+  })
+  const switchLodge = async (id: string) => {
+    if (!supabase || role !== 'LODGE_OWNER' || switching || !id || id === lodgeId) return
+    setSwitching(true); setAuthError(null)
+    try {
+      const {error}=await supabase.rpc('owner_select_lodge',{p_lodge:id}); if(error)throw error
+      const {data}=await supabase.auth.getUser(); if(!data.user)throw new Error('Sign in again.')
+      setProfile(await fetchAuthProfile(data.user.id))
+      queryClient.invalidateQueries()
+      setMenuOpen(false)
+    }catch(e){setAuthError(getSupabaseError(e))}finally{setSwitching(false)}
+  }
 
   useEffect(() => {
     document.documentElement.className = dark ? 'dark' : ''
@@ -238,10 +264,15 @@ function ProtectedLayout({ allowed }: { allowed: Role[] }) {
           </div>
         </header>
         <div className="workspace-content">
+        <div className="workspace-identity">
+          {role === 'LODGE_OWNER' && (lodgeOptions.data?.length ?? 0)>1 ? <label className="workspace-lodge-select">Lodge<select aria-label="Active lodge" value={lodgeId} disabled={switching} onChange={e=>void switchLodge(e.target.value)}>{(lodgeOptions.data??[]).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+            : <strong>{lodgeOptions.data?.find(l=>l.id===lodgeId)?.name ?? ''}</strong>}
+          {typeof identity.data==='string' && identity.data && <button type="button" className="secondary workspace-login-id" title="Copy login ID" onClick={()=>void navigator.clipboard.writeText(identity.data!).catch(()=>setAuthError('Could not copy login ID.'))}>{identity.data}</button>}
+        </div>
         {role === 'RECEPTIONIST' && location.pathname !== '/reception/guest-requests' && <Suspense fallback={null}><GuestInboxAlert lodgeId={lodgeId} /></Suspense>}
         {authError && <p className="form-error" role="alert">{authError}</p>}
         <Routes>
-          <Route path="*" element={<PortalPage />} />
+          <Route path="*" element={<PortalPage key={lodgeId} />} />
         </Routes>
         </div>
         <SiteFooter />
@@ -322,8 +353,25 @@ function AuthSync() {
       setAuthReady(true)
     })
 
+    const refreshAssignment = async () => {
+      if (!active || activeProfile.current?.role !== 'RECEPTIONIST') return
+      const { data } = await client.auth.getSession()
+      if (!data.session || !active) return
+      try {
+        const profile = await fetchAuthProfile(data.session.user.id)
+        if (active && activeProfile.current?.lodgeId !== profile.lodgeId) {
+          queryClient.clear()
+          activeProfile.current = { userId: data.session.user.id, ...profile }
+          setAuthenticatedProfile(profile)
+        }
+      } catch { /* Existing RLS denies revoked lodge access; auth refresh handles revoked accounts. */ }
+    }
+    const timer = window.setInterval(()=>void refreshAssignment(),15000)
+    window.addEventListener('focus',refreshAssignment)
     return () => {
       active = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus',refreshAssignment)
       subscription.unsubscribe()
     }
   }, [logout, queryClient, setAuthError, setAuthReady, setAuthenticatedProfile])
@@ -340,6 +388,7 @@ function PortalPage() {
   if (role === 'LODGE_OWNER') {
     if (location.pathname === '/owner/guest-qr') return <GuestQRPanel lodgeId={lodgeId} owner />
     if (location.pathname === '/owner/staff') return <OwnerStaffPage />
+    if (location.pathname === '/owner/lodges') return <OwnerLodgesPage />
     return <OwnerWorkspace key={location.pathname + lodgeId} lodgeId={lodgeId} page={location.pathname.split('/').pop() ?? 'dashboard'} />
   }
   switch (location.pathname) {

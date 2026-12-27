@@ -189,6 +189,16 @@ export interface Database {
       owner_staff_directory_v2: { Args: { p_lodge: string }; Returns: { id: string; user_id: string; full_name: string | null; email: string | null; job_title: string; active: boolean; phone: string | null; id_type: string | null; id_reference: string | null }[] }
       owner_staff_directory_v3: { Args: { p_lodge: string }; Returns: { id: string; user_id: string; full_name: string | null; email: string | null; job_title: string; active: boolean; phone: string | null; id_type: string | null; id_reference: string | null; employee_number: string | null }[] }
       owner_staff_directory_v4: { Args: { p_lodge: string }; Returns: { id: string; user_id: string; full_name: string | null; login_id: string; job_title: string; active: boolean; phone: string | null; id_type: string | null; id_reference: string | null; employee_number: string | null }[] }
+      owner_staff_directory_v5: { Args: { p_lodge: string }; Returns: { id: string; user_id: string; full_name: string | null; login_id: string; job_title: string; active: boolean; phone: string | null; id_type: string | null; id_reference: string | null; employee_number: string | null; login_email: string | null }[] }
+      my_portal_login_id: { Args: Record<string, never>; Returns: string | null }
+      owner_create_lodge: { Args: { p_name: string; p_owner_name: string; p_phone: string; p_ward: string; p_street: string | null; p_request: string }; Returns: string }
+      owner_select_lodge: { Args: { p_lodge: string }; Returns: undefined }
+      owner_transfer_receptionist: { Args: { p_from: string; p_to: string; p_user: string }; Returns: undefined }
+      open_staff_shift_v2: { Args: { p_lodge: string; p_opening_cash: number; p_request: string }; Returns: string }
+      guest_find_stay_lodge_v2: { Args: { p_reference: string; p_code: string }; Returns: string }
+      guest_stay_status_v2: { Args: { p_lodge: string; p_code: string }; Returns: Json }
+      guest_submit_checkin_v2: { Args: { p_lodge: string; p_code: string; p_room: string; p_nights: number; p_rate: number; p_details: Json }; Returns: string }
+      reception_guest_queue_v2: { Args: { p_lodge: string }; Returns: Json }
       owner_update_staff_details: { Args: { p_lodge: string; p_user: string; p_full_name: string; p_phone: string; p_job_title: string; p_employee_number: string; p_id_type: string; p_id_number: string }; Returns: undefined }
       owner_delete_staff: { Args: { p_lodge: string; p_user: string }; Returns: undefined }
 
@@ -328,6 +338,7 @@ export interface Database {
         }
         Returns: { stay_id: string; payment_id: string | null }[]
       }
+      check_in_multi_guest_v2: { Args: { p_room: string; p_nights: number; p_guests: Json; p_amount: number; p_method: string | null; p_checkin_request: string; p_payment_request: string | null; p_guest_code: string }; Returns: { stay_id: string; payment_id: string | null; guest_reference: string }[] }
       add_guest_to_stay: { Args: { p_stay: string; p_guest: Json; p_request: string }; Returns: string }
       checkout_guest: { Args: { p_stay_guest: string }; Returns: undefined }
       reassign_primary_guest: { Args: { p_stay: string; p_new_guest_id: string }; Returns: undefined }

@@ -6,33 +6,37 @@ import { getSupabaseError, supabase } from '../../lib/supabase'
 import { TextField, SubmitButton } from '../../components/FormField'
 import { GuestSelfService } from './GuestSelfService'
 import { GuestQRScanner } from './GuestQRScanner'
-import { isGuestCode } from '../../lib/guestCode'
+import { guestAccessToUUID, isGuestCode, isGuestReference } from '../../lib/guestCode'
 
 export function GuestHome({ action = 'home' }: { action?: 'home' | 'checkin' | 'lookup' }) {
   const navigate = useNavigate()
   const [guestId, setGuestId] = useState('')
-  const [resolved, setResolved] = useState<{ lodgeId: string; code: string } | null>(null)
+  const [accessCode,setAccessCode]=useState('')
+  const [resolved, setResolved] = useState<{ lodgeId: string; code: string; reference?:string; accessCode:string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const findStay = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!supabase || busy) return
     setError('')
-    const code = guestId.trim().replace(/^GUEST[- ]/i, '').toLowerCase()
-    if (!isGuestCode(code)) { setError('Enter the full guest ID.'); return }
+    const input=guestId.trim().replace(/^GUEST[- ]/i,'')
+    const legacy=isGuestCode(input)
+    if(!legacy&&!isGuestReference(input)){setError('Enter the guest ID shown at check-in.');return}
     setBusy(true)
     try {
-      const { data, error } = await supabase.rpc('guest_find_stay_lodge', { p_code: code })
-      if (error) throw error
-      if (!data) throw new Error('Guest ID not found or expired. Contact reception.')
-      setResolved({ lodgeId: data, code })
+      const code=await guestAccessToUUID(legacy?input:accessCode)
+      const {data,error}=legacy?await supabase.rpc('guest_find_stay_lodge',{p_code:code}):
+        await supabase.rpc('guest_find_stay_lodge_v2',{p_reference:input.toUpperCase(),p_code:code})
+      if(error)throw error
+      if(!data)throw new Error('Guest ID or private access code not found. Contact reception.')
+      setResolved({lodgeId:data,code,reference:legacy?undefined:input.toUpperCase(),accessCode:legacy?input:accessCode.trim().toUpperCase()})
     } catch (err) { setError(getSupabaseError(err)) }
     finally { setBusy(false) }
   }
 
   // Keep the private guest ID in memory only, never in the URL or browser storage.
   if (action === 'lookup' && resolved) {
-    return <GuestSelfService lodgeIdOverride={resolved.lodgeId} initialCode={resolved.code} onReturnHome={() => { setResolved(null); setGuestId(''); navigate('/') }} />
+    return <GuestSelfService lodgeIdOverride={resolved.lodgeId} initialCode={resolved.code} initialReference={resolved.reference} initialAccessCode={resolved.accessCode} onReturnHome={() => { setResolved(null); setGuestId(''); setAccessCode(''); navigate('/') }} />
   }
 
   return <main className="guest-flow guest-home">
@@ -54,7 +58,8 @@ export function GuestHome({ action = 'home' }: { action?: 'home' | 'checkin' | '
       </>}
       {action === 'checkin' && (supabase ? <GuestQRScanner/> : <p className="form-error" role="alert">Guest services are unavailable. Please visit reception.</p>)}
       {action === 'lookup' && <form className="guest-form" onSubmit={event => void findStay(event)}>
-        <TextField name="guestId" label="Guest ID" value={guestId} onChange={event => setGuestId(event.target.value)} required placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autoComplete="off" spellCheck={false}/>
+        <TextField name="guestId" label="Guest ID" value={guestId} onChange={event => setGuestId(event.target.value)} required placeholder="M20261227-R001" autoComplete="off" spellCheck={false}/>
+        {!isGuestCode(guestId.trim().replace(/^GUEST[- ]/i,''))&&<TextField name="accessCode" label="Private access code" value={accessCode} onChange={event=>setAccessCode(event.target.value)} required placeholder="XXXX-XXXX-XXXX-XXXX" autoComplete="off" spellCheck={false}/>}
         {error && <p className="form-error" role="alert">{error}</p>}
         {!supabase && <p className="form-error">Guest services are unavailable. Please visit reception.</p>}
         <SubmitButton busy={busy} disabled={!supabase} idle="Find my stay" pending="Finding your stay…"/>

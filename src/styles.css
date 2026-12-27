@@ -575,3 +575,12 @@ code{font-family:var(--font-mono);font-size:12px;color:var(--text-muted)}
 .staff-action-form .form-grid{grid-template-columns:minmax(0,1fr)}
 .staff-action-form input,.staff-action-form select{min-width:0;font-size:16px}
 @media(max-width:480px){.staff-actions>button{flex:1 1 135px}.staff-action-form .staff-actions>button{flex-basis:100px}}
+
+.workspace-identity{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;color:var(--text-muted)}
+.workspace-identity:empty{display:none}
+.workspace-identity strong:empty{display:none}
+.workspace-lodge-select{display:flex;gap:8px;align-items:center;font-size:13px;min-width:0}
+.workspace-lodge-select select{max-width:min(44vw,320px);min-height:40px}
+.workspace-login-id{font-size:12px;font-variant-numeric:tabular-nums;min-height:40px}
+.owner-lodge-list{display:grid;gap:10px}
+.owner-lodge-item{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between;padding:12px;border:1px solid var(--border);border-radius:var(--radius-md)}

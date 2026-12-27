@@ -19,6 +19,13 @@ describe('short receptionist login',()=>{
     expect(resolve).toHaveBeenCalledWith(code,expect.stringMatching(/^[a-f0-9]{64}$/),expect.stringMatching(/^[a-f0-9]{64}$/))
     expect(signIn).toHaveBeenCalledWith(synthetic,'Example8')
   })
+  it('accepts an owner ID and signs in with its resolved email',async()=>{
+    const {resolve,signIn,call}=setup()
+    resolve.mockResolvedValueOnce({allowed:true,login_email:'owner@example.test'})
+    expect((await call({loginId:'m2026-own-001',password:'Example8'})).status).toBe(200)
+    expect(resolve).toHaveBeenCalledWith('M2026-OWN-001',expect.any(String),expect.any(String))
+    expect(signIn).toHaveBeenCalledWith('owner@example.test','Example8')
+  })
   it('does not reveal inactive or unknown accounts and blocks rate-limited attempts',async()=>{
     const {resolve,signIn,call}=setup()
     resolve.mockResolvedValueOnce({allowed:true,login_email:null})

@@ -8,6 +8,7 @@ import { countryCodeOptions } from '../../lib/countries'
 import { formatTZS } from '../../lib/money'
 import { TextField, SubmitButton } from '../../components/FormField'
 import { SkeletonCard } from '../../components/Skeleton'
+import { generateGuestAccessCode, guestAccessToUUID } from '../../lib/guestCode'
 import { CompanionFields } from '../../components/CompanionFields'
 import { emptyCompanion, cleanCompanion, companionError, normalizeGuestPhone, type Companion } from '../../lib/companion'
 
@@ -15,7 +16,7 @@ type Room = { id: string; number: string; type: string; rate: number; max_occupa
 type Catalog = { name: string; enabled: boolean; rooms: Room[] }
 type Details = { foreigner: boolean; companion?: Companion; full_name: string; phone: string; id_type: string; id_number: string; citizenship_iso: string; residence_iso: string; region: string; district: string; council: string; ward: string; email: string; purpose: string }
 type Receipt = { code: string; date: string; amount: number; method: string; guest: string; room: string; paid: number; balance: number }
-type StayStatus = { status: 'PENDING'|'APPROVED'|'DECLINED'|'EXPIRED'|'CHECKED_OUT'; room?: string; nights: number; booked: number; paid: number; balance: number; checkout_requested: boolean; payment_pending: boolean; receipts: Receipt[]; payment_instructions?: string|null }
+type StayStatus = { guest_reference?:string; status: 'PENDING'|'APPROVED'|'DECLINED'|'EXPIRED'|'CHECKED_OUT'; room?: string; nights: number; booked: number; paid: number; balance: number; checkout_requested: boolean; payment_pending: boolean; receipts: Receipt[]; payment_instructions?: string|null }
 const methods = ['Cash','M-Pesa','Mixx by Yas','Airtel Money','HaloPesa','Bank transfer','Card']
 const money = (v: number) => formatTZS(Number(v)*100)
 function useLocations(level: string, parent: string | null, enabled: boolean) {
@@ -48,7 +49,7 @@ async function receiptPDF(lodge: string,r: Receipt) {
   doc.save('LodgeLedger-receipt-'+r.code.replace(/[^a-zA-Z0-9-]/g,'').slice(0,60)+'.pdf')
 }
 
-export function GuestSelfService({ lodgeIdOverride, initialCode, onReturnHome }: { lodgeIdOverride?: string; initialCode?: string; onReturnHome?: () => void } = {}) {
+export function GuestSelfService({ lodgeIdOverride, initialCode, initialReference, initialAccessCode, onReturnHome }: { lodgeIdOverride?: string; initialCode?: string; initialReference?: string; initialAccessCode?: string; onReturnHome?: () => void } = {}) {
   const {lodgeId: routeLodgeId=''}=useParams()
   const lodgeId=lodgeIdOverride ?? routeLodgeId
   const navigate=useNavigate()
@@ -56,7 +57,9 @@ export function GuestSelfService({ lodgeIdOverride, initialCode, onReturnHome }:
   const [details,setDetails]=useState<Details|null>(null)
   const [nights,setNights]=useState(1)
   const [selected,setSelected]=useState<string>('')
-  const codeRef=useRef(crypto.randomUUID())
+  const accessRef=useRef(generateGuestAccessCode())
+  const [reference,setReference]=useState(initialReference??'')
+  const accessCode=initialAccessCode??(initialCode||accessRef.current)
   const [code,setCode]=useState(initialCode ?? '')
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
@@ -65,7 +68,7 @@ export function GuestSelfService({ lodgeIdOverride, initialCode, onReturnHome }:
     const {data,error}=await supabase!.rpc('guest_lodge_catalog',{p_lodge:lodgeId,p_nights:nights});if(error)throw error;return data as Catalog
   }})
   const stay=useQuery({queryKey:['guest-stay-status',lodgeId,code],enabled:Boolean(supabase&&mode==='stay'&&code),retry:false,refetchInterval:10000,queryFn:async()=>{
-    const {data,error}=await supabase!.rpc('guest_stay_status',{p_lodge:lodgeId,p_code:code});if(error)throw error;return data as StayStatus
+    const {data,error}=await supabase!.rpc('guest_stay_status_v2',{p_lodge:lodgeId,p_code:code});if(error)throw error;return data as StayStatus
   }})
   const lodge=catalog.data?.name??'Lodge guest service'
   const eligibleRooms = (catalog.data?.rooms ?? []).filter(room => !details?.companion || room.max_occupancy >= 2)
@@ -77,9 +80,11 @@ export function GuestSelfService({ lodgeIdOverride, initialCode, onReturnHome }:
     if(!supabase||!details||!room||busy)return
     setBusy(true);setError('')
     try {
-      const {error}=await supabase.rpc('guest_submit_checkin',{p_lodge:lodgeId,p_code:codeRef.current,p_room:room.id,p_nights:nights,p_rate:room.rate,p_details:{...details, ...(details.companion ? {companion_rate:room.additional_guest_charge}: {})}})
+      const privateUUID=await guestAccessToUUID(accessRef.current)
+      const {data,error}=await supabase.rpc('guest_submit_checkin_v2',{p_lodge:lodgeId,p_code:privateUUID,p_room:room.id,p_nights:nights,p_rate:room.rate,p_details:{...details, ...(details.companion ? {companion_rate:room.additional_guest_charge}: {})}})
       if(error)throw error
-      setCode(codeRef.current);setDetails(null);choose('stay')
+      if(!data)throw new Error('Check-in ID was not returned. Retry with the same details.')
+      setReference(data);setCode(privateUUID);setDetails(null);choose('stay')
     }catch(e){setError(getSupabaseError(e));void catalog.refetch()}finally{setBusy(false)}
   }
   const lodgeName=catalog.data?.name
@@ -106,12 +111,16 @@ export function GuestSelfService({ lodgeIdOverride, initialCode, onReturnHome }:
         <p className="guest-small">Room assignment requires reception approval.</p>
         <button type="button" className="primary wide" disabled={!selected||busy||!eligibleRooms.some(r=>r.id===selected)} onClick={()=>void requestCheckin()}>{busy?'Submitting…':'Complete check-in request'}</button>
       </>}
+      {mode==='stay'&&<div className="guest-id-box"><span>Guest ID</span><code>{reference||stay.data?.guest_reference||'Loading…'}</code><span>Private access code</span><code>{accessCode}</code><div className="guest-inline">
+        <button className="secondary" disabled={!reference&&!stay.data?.guest_reference} onClick={()=>void navigator.clipboard.writeText('Guest ID: '+(reference||stay.data?.guest_reference)+' / Private access code: '+accessCode).then(()=>setCopied(true)).catch(()=>setError('Copy the ID and access code manually.'))}><Copy size={16}/>{copied?'Copied':'Copy both'}</button>
+        <button className="secondary" disabled={!reference&&!stay.data?.guest_reference} onClick={()=>saveText('LodgeLedger-Guest-ID.txt',lodge+'\nGuest ID: '+(reference||stay.data?.guest_reference)+'\nPrivate access code: '+accessCode+'\nReturn to '+window.location.origin+'/guest/find-stay\nKeep the access code private.')}><Download size={16}/>Save ID</button></div>
+      </div>}
       {mode==='stay'&&<>{stay.isPending?<SkeletonCard lines={4}/>:stay.error?<><p className="form-error">{getSupabaseError(stay.error)}</p><button className="secondary wide" onClick={()=>{if(onReturnHome)onReturnHome();navigate('/guest/find-stay')}}>Enter another guest ID</button></>:stay.data&&<>
         <section className={'guest-status '+stay.data.status.toLowerCase()} role="status"><ClipboardCheck size={23}/><div><strong>{stay.data.status==='PENDING'?'Waiting for reception':stay.data.status==='APPROVED'?(stay.data.checkout_requested?'Checkout requested':'Check-in approved'):stay.data.status==='CHECKED_OUT'?'Checked out':stay.data.status==='EXPIRED'?'Request expired':'Request declined'}</strong><p>{stay.data.status==='PENDING'?'Show your ID to reception if needed.':stay.data.status==='DECLINED'||stay.data.status==='EXPIRED'?'Please speak to reception or start a new check-in.':stay.data.checkout_requested&&stay.data.status==='APPROVED'?'Reception will verify payment and confirm checkout.':stay.data.status==='CHECKED_OUT'?'Thank you for staying with us.':'Your room is confirmed.'}</p></div></section>
-        <div className="guest-id-box"><span>Your private guest ID</span><code>{code}</code><div className="guest-inline"><button className="secondary" onClick={()=>void navigator.clipboard.writeText(code).then(()=>setCopied(true)).catch(()=>setError('Copy the guest ID manually.'))}><Copy size={16}/>{copied?'Copied':'Copy ID'}</button><button className="secondary" onClick={()=>saveText('LodgeLedger-Guest-ID.txt',lodge+'\nGuest ID: '+code+'\nReturn to '+window.location.origin+'/guest/find-stay\nKeep this ID private.')}><Download size={16}/>Save ID</button></div></div>
+
         <GuestStayActions key={code} lodgeId={lodgeId} code={code} lodge={lodge} data={stay.data} refresh={async()=>{await stay.refetch()}}/>
         <button className="secondary wide" onClick={()=>void stay.refetch()} disabled={stay.isFetching}><RefreshCw size={16}/> {stay.isFetching?'Refreshing…':'Refresh status'}</button>
-        <p className="guest-small">Keep this ID private.</p>
+        <p className="guest-small">Keep the private access code safe.</p>
       </>}</>}
       {error&&<p className="form-error" role="alert">{error}</p>}
       </>}

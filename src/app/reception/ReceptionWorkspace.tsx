@@ -12,6 +12,7 @@ import { EmptyState } from '../../components/EmptyState'
 import { SkeletonCard, SkeletonTable } from '../../components/Skeleton'
 import { formatTZS } from '../../lib/money'
 import { getSupabaseError, supabase } from '../../lib/supabase'
+import { generateGuestAccessCode, guestAccessToUUID } from '../../lib/guestCode'
 import { countryCodeOptions } from '../../lib/countries'
 import type { Database } from '../../types/database'
 
@@ -287,6 +288,9 @@ export function MultiGuestCheckInDrawer({ room, onClose, onComplete }: {
   room: Room; onClose: () => void; onComplete: () => Promise<void>
 }) {
   const checkInRequestId = useRef(crypto.randomUUID())
+  const accessCode=useRef(generateGuestAccessCode())
+  const [guestReference,setGuestReference]=useState('')
+  const [copied,setCopied]=useState(false)
   const paymentRequestId = useRef(crypto.randomUUID())
   const [nights, setNights] = useState(1)
   const [guests, setGuests] = useState<GuestCard[]>([emptyGuest(true)])
@@ -350,7 +354,8 @@ export function MultiGuestCheckInDrawer({ room, onClose, onComplete }: {
 
     setBusy(true)
     try {
-      const { data, error: rpcError } = await supabase.rpc('check_in_multi_guest', {
+      const { data, error: rpcError } = await supabase.rpc('check_in_multi_guest_v2', {
+        p_guest_code: await guestAccessToUUID(accessCode.current),
         p_room: room.id,
         p_nights: nights,
         p_guests: payload as unknown as Database['public']['Functions']['check_in_multi_guest']['Args']['p_guests'],
@@ -362,15 +367,22 @@ export function MultiGuestCheckInDrawer({ room, onClose, onComplete }: {
       if (rpcError) throw rpcError
       if (!data?.[0]?.stay_id) throw new Error('Check-in did not return a stay.')
       if (amount > 0 && !data[0].payment_id) throw new Error('Check-in did not return a payment.')
-      checkInRequestId.current = crypto.randomUUID()
-      paymentRequestId.current = crypto.randomUUID()
-      await onComplete()
+      if(!data[0].guest_reference)throw new Error('Check-in did not return a guest ID.')
+      setGuestReference(data[0].guest_reference)
     } catch (e) {
       setError(getSupabaseError(e))
     } finally {
       setBusy(false)
     }
   }
+
+  if(guestReference)return <Drawer title="Guest checked in" onClose={()=>void onComplete()} footer={<button className="primary" onClick={()=>void onComplete()}>Done</button>}>
+    <div className="guest-id-box"><span>Guest ID</span><code>{guestReference}</code><span>Private access code</span><code>{accessCode.current}</code>
+      <p className="muted-text">Share both with the guest privately.</p>
+      <button className="secondary" onClick={()=>void navigator.clipboard.writeText('Guest ID: '+guestReference+' / Private access code: '+accessCode.current).then(()=>setCopied(true)).catch(()=>setError('Copy the credentials manually.'))}>{copied?'Copied':'Copy both'}</button>
+      {error&&<p className="form-error">{error}</p>}
+    </div>
+  </Drawer>
 
   return (
     <Drawer

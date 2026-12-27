@@ -702,4 +702,80 @@ describe('Multi-guest and reception-completion workflows', () => {
     expect(typeof json.outstanding_balances).toBe('number')
     expect(json.rooms as number).toBeGreaterThan(0)
   })
+  it('keeps owner and receptionist IDs stable when changing lodges and blocks transfers during cash shifts', async () => {
+    await actAs(database,ids.owner)
+    const original=(await database.query<{code:string}>('select public.my_portal_login_id() as code')).rows[0].code
+    expect(original).toMatch(/^T[0-9]{4}-OWN-[0-9]{3,}$/)
+    const args=['Transfer Test Lodge','Fixture Owner','+255712345678',ids.ward,null,crypto.randomUUID()]
+    const create='select public.owner_create_lodge($1,$2,$3,$4,$5,$6) as id'
+    const target=(await database.query<{id:string}>(create,args)).rows[0].id
+    expect((await database.query(create,args)).rows).toEqual([{id:target}])
+    await database.query('select public.owner_select_lodge($1)',[target])
+    expect((await database.query('select public.my_portal_login_id() as code')).rows).toEqual([{code:original}])
+    const staff='30000000-0000-4000-8000-000000000097'
+    const email='reception-'+'6'.repeat(32)+'@lodgeledger.invalid'
+    const fingerprint='6'.repeat(64)
+    await database.query("insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values($1,$2,now(),jsonb_build_object('owner_receptionist_fingerprint',$3::text))",[staff,email,fingerprint])
+    const provision='select public.finish_owner_receptionist_account_v3($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) as code'
+    const staffArgs=[ids.owner,ids.lodgeOne,email,fingerprint,'Rotation Staff','Receptionist','','+255712345678','NIDA','TEST-9876']
+    const alias=(await database.query<{code:string}>(provision,staffArgs)).rows[0].code
+    await actAs(database,staff)
+    const request=crypto.randomUUID()
+    const shift=(await database.query<{id:string}>('select public.open_staff_shift_v2($1,0,$2) as id',[ids.lodgeOne,request])).rows[0].id
+    await actAs(database,ids.owner)
+    const transfer='select public.owner_transfer_receptionist($1,$2,$3)'
+    await expect(database.query(transfer,[ids.lodgeOne,target,staff])).rejects.toThrow(/open cash shift/i)
+    await actAs(database,staff)
+    await database.query('select public.close_staff_shift($1,0)',[shift])
+    await actAs(database,ids.owner)
+    await database.query(transfer,[ids.lodgeOne,target,staff])
+    await actAs(database,staff)
+    expect((await database.query('select public.my_portal_login_id() as code')).rows).toEqual([{code:alias}])
+    expect((await database.query("select private.allowed($1,array['RECEPTIONIST']::public.portal_role[]) as allowed",[ids.lodgeOne])).rows).toEqual([{allowed:false}])
+    expect((await database.query("select private.allowed($1,array['RECEPTIONIST']::public.portal_role[]) as allowed",[target])).rows).toEqual([{allowed:true}])
+    await expect(database.query('select public.open_staff_shift_v2($1,0,$2)',[ids.lodgeOne,crypto.randomUUID()])).rejects.toThrow(/assignment changed/i)
+    await actAs(database,ids.owner)
+    await database.query(transfer,[target,ids.lodgeOne,staff])
+    await database.query('select public.owner_select_lodge($1)',[ids.lodgeOne])
+    const realEmail='rotation-staff@example.test'
+    await database.query('select public.authorize_owner_staff_email_change($1,$2,$3,$4)',[ids.owner,ids.lodgeOne,staff,realEmail])
+    await database.query('update auth.users set email=$1 where id=$2',[realEmail,staff])
+    await database.query('select public.sync_owner_staff_email($1,$2,$3,$4)',[ids.owner,ids.lodgeOne,staff,realEmail])
+    expect((await database.query(provision,staffArgs)).rows).toEqual([{code:alias}])
+    expect((await database.query('select * from public.resolve_receptionist_login($1,$2,$3)',[alias,'1'.repeat(64),'2'.repeat(64)])).rows).toEqual([{allowed:true,login_email:realEmail}])
+    expect((await database.query('select * from public.resolve_receptionist_login($1,$2,$3)',[original,'3'.repeat(64),'4'.repeat(64)])).rows[0]).toMatchObject({allowed:true})
+  })
+
+  it('issues unique guest references and requires the matching private code for both check-in methods', async () => {
+    await actAs(database,ids.owner)
+    const newRoom=async(number:string)=>(await database.query<{id:string}>('select public.create_room($1,$2,$3,$4,$5) as id',[ids.lodgeOne,number,'Standard',30000,crypto.randomUUID()])).rows[0].id
+    const room=await newRoom('801'),manual=await newRoom('802')
+    await database.query('select public.set_guest_access($1,true)',[ids.lodgeOne])
+    const first=crypto.randomUUID(),second=crypto.randomUUID(),third=crypto.randomUUID()
+    const submit=async(code:string,phone:string,id:string)=>(await database.query<{ref:string}>('select public.guest_submit_checkin_v2($1,$2,$3,1,30000,$4::jsonb) as ref',[ids.lodgeOne,code,room,JSON.stringify(intl({phone,id_type:'Passport',id_number:id}))])).rows[0].ref
+    await actAs(database,'');await database.exec('set role anon')
+    try {
+      const a=await submit(first,'+14155550801','REF-801A')
+      expect(a).toMatch(/^T[0-9]{8}-R801$/)
+      expect(await submit(first,'+14155550801','REF-801A')).toBe(a)
+      const b=await submit(second,'+14155550802','REF-801B')
+      expect(b).toBe(a+'-02')
+      const find='select public.guest_find_stay_lodge_v2($1,$2) as id'
+      expect((await database.query(find,[a,first])).rows).toEqual([{id:ids.lodgeOne}])
+      await expect(database.query(find,[a,second])).rejects.toThrow(/invalid or expired/i)
+      await expect(database.query(find,[a,third])).rejects.toThrow(/invalid or expired/i)
+    } finally {await database.exec('reset role')}
+    await actAs(database,ids.receptionist)
+    const args=[manual,JSON.stringify([intl({phone:'+14155550803',id_type:'Passport',id_number:'REF-802'})]),crypto.randomUUID(),third]
+    const checkin='select * from public.check_in_multi_guest_v2($1,1,$2::jsonb,0,null,$3,null,$4)'
+    const result=(await database.query<{guest_reference:string}>(checkin,args)).rows[0]
+    expect(result.guest_reference).toMatch(/^T[0-9]{8}-R802$/)
+    expect((await database.query(checkin,args)).rows).toEqual([result])
+    await actAs(database,'');await database.exec('set role anon')
+    try {
+      expect((await database.query('select public.guest_find_stay_lodge_v2($1,$2) as id',[result.guest_reference,third])).rows).toEqual([{id:ids.lodgeOne}])
+      expect((await database.query('select public.guest_stay_status_v2($1,$2) as s',[ids.lodgeOne,third])).rows[0]).toMatchObject({s:{status:'APPROVED',guest_reference:result.guest_reference}})
+    }finally{await database.exec('reset role')}
+  })
+
 })

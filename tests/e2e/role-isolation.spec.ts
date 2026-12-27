@@ -196,16 +196,16 @@ test('reception can check in a foreign visitor and optional companion', async ({
     if(path==='/auth/v1/user')return route.fulfill({json:user})
     if(path==='/rest/v1/profiles')return route.fulfill({json:{role:'RECEPTIONIST',lodge_id:lodge,account_status:'ACTIVE'}})
     if(path==='/rest/v1/rpc/get_reception_dashboard')return route.fulfill({json:{rooms:1,available:1,occupied:0,cleaning:0,maintenance:0,reserved:0,active_stays:0,current_guests:0,arrivals_today:0,departures_today:0,booked_revenue_today:0,payments_collected_today:0,outstanding_balances:0,shift:null}})
-    if(path==='/rest/v1/rpc/reception_guest_queue')return route.fulfill({json:{checkins:[],payments:[],checkouts:[]}})
+    if(path==='/rest/v1/rpc/reception_guest_queue_v2')return route.fulfill({json:{checkins:[],payments:[],checkouts:[]}})
     if(path==='/rest/v1/rooms')return route.fulfill({json:[{id:room,lodge_id:lodge,number:'101',room_type:'Double',rate:30000,status:'Available',max_occupancy:2,additional_guest_charge:5000}]})
-    if(path==='/rest/v1/rpc/check_in_multi_guest'){
+    if(path==='/rest/v1/rpc/check_in_multi_guest_v2'){
       const data=route.request().postDataJSON()
       expect(data.p_guests).toEqual([
         expect.objectContaining({foreigner:true,full_name:'Foreign Guest',citizenship_iso:'KE',id_type:'Passport',id_number:'PASS-TEST',purpose:'Visit'}),
         {simple_companion:true,full_name:'Other Guest',phone:'+255712345678',gender:'Male',citizenship_iso:'TZ',relationship:'Partner'}
       ])
       submitted=true
-      return route.fulfill({json:[{stay_id:'40000000-0000-4000-8000-000000000001',payment_id:null}]})
+      return route.fulfill({json:[{stay_id:'40000000-0000-4000-8000-000000000001',payment_id:null,guest_reference:'T20261227-R101'}]})
     }
     return route.fulfill({json:[]})
   })
@@ -230,6 +230,8 @@ test('reception can check in a foreign visitor and optional companion', async ({
   await page.getByLabel('Nationality',{exact:true}).selectOption('TZ')
   await expect(page.getByText('Guests: 2 / 2 · Booked value')).toBeVisible()
   await page.getByRole('button',{name:'Confirm check-in'}).click()
+  await expect(page.getByText('T20261227-R101',{exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'Done',exact:true}).click()
   await expect(page.getByRole('button',{name:'Check in',exact:true})).toBeVisible()
   expect(submitted).toBe(true)
 })
@@ -254,7 +256,7 @@ test('owner creates receptionist with contact and ID even after first session to
     }
     if(path==='/rest/v1/profiles')return route.fulfill({json:{role:'LODGE_OWNER',lodge_id:lodge,account_status:'ACTIVE'}})
     if(path==='/rest/v1/lodges')return route.fulfill({json:[{id:lodge,name:'Test Lodge',ward:'Test Ward'}]})
-    if(path==='/rest/v1/rpc/owner_staff_directory_v4')return route.fulfill({json:created?[{id:'staff-record',user_id:staff,full_name:name,login_id:login,job_title:'Receptionist',active,phone,id_type:'NIDA',id_reference:'•••• 3456',employee_number:'EMP-1'}]:[]})
+    if(path==='/rest/v1/rpc/owner_staff_directory_v5')return route.fulfill({json:created?[{id:'staff-record',user_id:staff,full_name:name,login_id:login,login_email:null,job_title:'Receptionist',active,phone,id_type:'NIDA',id_reference:'•••• 3456',employee_number:'EMP-1'}]:[]})
     if(path==='/rest/v1/rpc/owner_set_staff_access'){
       const body=route.request().postDataJSON()
       expect(body).toMatchObject({p_lodge:lodge,p_user:staff,p_reason:'Access test'})

@@ -16,12 +16,12 @@ test('mobile guest flow: submit, find via ID, confirm payment, download receipt'
     const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST,GET,OPTIONS'}
     if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers});return}
     let response:unknown
-    if(rpc==='guest_find_stay_lodge'){expect(req.postDataJSON().p_code).toBe(code);response=lodge}
+    if(rpc==='guest_find_stay_lodge_v2'){expect(req.postDataJSON().p_code).toBe(code);response=lodge}
     else if(rpc==='guest_lodge_catalog')response={name:'Test Lodge',enabled:true,rooms:[{id:'20000000-0000-4000-8000-000000000001',number:'101',type:'Standard',rate:30000}]}
-    else if(rpc==='guest_submit_checkin'){const body=req.postDataJSON();code=body.p_code;expect(body.p_details.full_name).toBe('Guest Tester');expect(body.p_details).toMatchObject({foreigner:true,citizenship_iso:'US',id_type:'Passport',id_number:'ID-123',purpose:'Holiday'});expect(body.p_details.companion).toBeUndefined();response='30000000-0000-4000-8000-000000000001'}
-    else if(rpc==='guest_stay_status'){
+    else if(rpc==='guest_submit_checkin_v2'){const body=req.postDataJSON();code=body.p_code;expect(body.p_details.full_name).toBe('Guest Tester');expect(body.p_details).toMatchObject({foreigner:true,citizenship_iso:'US',id_type:'Passport',id_number:'ID-123',purpose:'Holiday'});expect(body.p_details.companion).toBeUndefined();response='T20261227-R101'}
+    else if(rpc==='guest_stay_status_v2'){
       expect(req.postDataJSON().p_code).toBe(code)
-      response={status:state,room:'101',nights:1,booked:30000,paid:verified?30000:0,balance:verified?0:30000,checkout_requested:checkout,payment_pending:paymentPending,payment_instructions:'Pay at reception',receipts:verified?[{code:'INTERNAL-TEST-01',date:'2026-12-26T12:00:00Z',amount:30000,method:'M-Pesa',guest:'Guest Tester',room:'101',paid:30000,balance:0}]:[]}
+      response={guest_reference:'T20261227-R101',status:state,room:'101',nights:1,booked:30000,paid:verified?30000:0,balance:verified?0:30000,checkout_requested:checkout,payment_pending:paymentPending,payment_instructions:'Pay at reception',receipts:verified?[{code:'INTERNAL-TEST-01',date:'2026-12-26T12:00:00Z',amount:30000,method:'M-Pesa',guest:'Guest Tester',room:'101',paid:30000,balance:0}]:[]}
     }else if(rpc==='guest_claim_payment'){
       const body=req.postDataJSON();expect(body.p_code).toBe(code);expect(body.p_checkout).toBe(true);expect(body.p_amount).toBe(30000);expect(body.p_reference).toBe('TXN-001');checkout=true;paymentPending=true;response='40000000-0000-4000-8000-000000000001'
     }else{await route.fulfill({status:404,headers,json:{message:'Unknown mock route'}});return}
@@ -61,7 +61,8 @@ test('mobile guest flow: submit, find via ID, confirm payment, download receipt'
   await page.getByRole('button',{name:'Complete check-in request'}).click()
   await expect(page.getByText('Waiting for reception')).toBeVisible()
   expect(code).toMatch(/^[0-9a-f-]{36}$/)
-  await expect(page.getByText(code!)).toBeVisible()
+  await expect(page.getByText('T20261227-R101',{exact:true})).toBeVisible()
+  const access=(await page.locator('.guest-id-box code').nth(1).textContent())!
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true)
   state='APPROVED'
   await page.getByRole('button',{name:'Refresh status'}).click()
@@ -69,7 +70,8 @@ test('mobile guest flow: submit, find via ID, confirm payment, download receipt'
   // Guest leaves the initial screen and returns with their ID.
   await page.goto('/')
   await page.getByRole('link',{name:/Check Out \/ Payment/}).click()
-  await page.getByLabel('Guest ID',{exact:true}).fill(code!)
+  await page.getByLabel('Guest ID',{exact:true}).fill('T20261227-R101')
+  await page.getByLabel('Private access code',{exact:true}).fill(access)
   await page.getByRole('button',{name:'Find my stay'}).click()
   await expect(page).toHaveURL(/\/guest\/find-stay$/)
   expect(page.url()).not.toContain(code!)
@@ -138,14 +140,14 @@ test('conditional companion fields are removed when unchecked; room capacity and
       {id:suitable,number:'102',type:'Double',rate:30000,max_occupancy:2,additional_guest_charge:5000}
     ]}})
     if(rpc==='guest_location_options') return route.fulfill({json:[]})
-    if(rpc==='guest_submit_checkin'){
+    if(rpc==='guest_submit_checkin_v2'){
       const body=route.request().postDataJSON()
       expect(body.p_room).toBe(suitable);expect(body.p_rate).toBe(30000)
       expect(body.p_details).toMatchObject({foreigner:true,companion_rate:5000,companion:{full_name:'Dependent Guest',phone:'',gender:'Female',citizenship_iso:'TZ',relationship:'Child'}})
       submitted=true
-      return route.fulfill({json:'30000000-0000-4000-8000-000000000001'})
+      return route.fulfill({json:'T20261227-R101'})
     }
-    if(rpc==='guest_stay_status') return route.fulfill({json:{status:'PENDING',nights:1,booked:35000,paid:0,balance:35000,checkout_requested:false,payment_pending:false,receipts:[]}})
+    if(rpc==='guest_stay_status_v2') return route.fulfill({json:{status:'PENDING',nights:1,booked:35000,paid:0,balance:35000,checkout_requested:false,payment_pending:false,receipts:[]}})
     return route.fulfill({status:404,json:{message:'Unknown mock'}})
   })
   await page.goto('/guest/'+lodge)
@@ -193,12 +195,12 @@ test('Tanzanian guest can check in with an adult companion without foreigner fie
       const level=route.request().postDataJSON().p_level as keyof typeof locationOptions
       return route.fulfill({json:[locationOptions[level]]})
     }
-    if(rpc==='guest_submit_checkin'){
+    if(rpc==='guest_submit_checkin_v2'){
       expect(route.request().postDataJSON().p_details).toMatchObject({foreigner:false,citizenship_iso:'TZ',id_type:'NIDA',id_number:'ID-TEST',purpose:'',region:'Fixture Region',district:'Fixture District',council:'Fixture Council',companion:{full_name:'Another Guest',phone:'+255712345678',gender:'Male',citizenship_iso:'KE',relationship:'Spouse'},companion_rate:0})
       submitted=true
-      return route.fulfill({json:'30000000-0000-4000-8000-000000000001'})
+      return route.fulfill({json:'T20261227-R101'})
     }
-    if(rpc==='guest_stay_status') return route.fulfill({json:{status:'PENDING',nights:1,booked:25000,paid:0,balance:25000,checkout_requested:false,payment_pending:false,receipts:[]}})
+    if(rpc==='guest_stay_status_v2') return route.fulfill({json:{status:'PENDING',nights:1,booked:25000,paid:0,balance:25000,checkout_requested:false,payment_pending:false,receipts:[]}})
     return route.fulfill({status:404,json:{message:'Unknown mock'}})
   })
   await page.goto('/guest/'+lodge)
