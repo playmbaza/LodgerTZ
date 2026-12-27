@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { stat } from 'node:fs/promises'
+import QRCode from 'qrcode'
 
 test('mobile guest flow: submit, find via ID, confirm payment, download receipt',async({page})=>{
   await page.setViewportSize({width:390,height:844})
@@ -15,8 +16,7 @@ test('mobile guest flow: submit, find via ID, confirm payment, download receipt'
     const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST,GET,OPTIONS'}
     if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers});return}
     let response:unknown
-    if(rpc==='guest_find_lodges'){expect(req.postDataJSON().p_search).toBe('Test Lodge');response=[{id:lodge,name:'Test Lodge',region:'Mwanza',district:'Nyamagana'}]}
-    else if(rpc==='guest_find_stay_lodge'){expect(req.postDataJSON().p_code).toBe(code);response=lodge}
+    if(rpc==='guest_find_stay_lodge'){expect(req.postDataJSON().p_code).toBe(code);response=lodge}
     else if(rpc==='guest_lodge_catalog')response={name:'Test Lodge',enabled:true,rooms:[{id:'20000000-0000-4000-8000-000000000001',number:'101',type:'Standard',rate:30000}]}
     else if(rpc==='guest_submit_checkin'){const body=req.postDataJSON();code=body.p_code;expect(body.p_details.full_name).toBe('Guest Tester');response='30000000-0000-4000-8000-000000000001'}
     else if(rpc==='guest_stay_status'){
@@ -27,14 +27,26 @@ test('mobile guest flow: submit, find via ID, confirm payment, download receipt'
     }else{await route.fulfill({status:404,headers,json:{message:'Unknown mock route'}});return}
     await route.fulfill({headers,json:response})
   })
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      configurable: true,
+      value: async () => { throw new DOMException('Test camera denied', 'NotAllowedError') },
+    })
+  })
   await page.goto('/')
   await expect(page.getByRole('heading',{name:'Welcome to LodgeLedger'})).toBeVisible()
-  await page.getByRole('link',{name:/Check In Enter/}).click()
-  await page.getByLabel('Lodge name or location').fill('Test Lodge')
-  await page.getByRole('button',{name:'Search lodges'}).click()
-  await page.getByRole('link',{name:/Test Lodge/}).click()
+  await page.getByRole('link',{name:/Check In Scan lodge QR code/}).click()
+  await expect(page.getByRole('heading',{name:'Scan lodge QR'})).toBeVisible()
+  await expect(page.getByLabel('Lodge name or location')).toHaveCount(0)
+  await expect(page.getByText(/Camera access was denied/)).toBeVisible()
+  const invalid=await QRCode.toBuffer('https://example.com/guest/'+lodge,{width:400})
+  await page.locator('input[type=file]').setInputFiles({name:'invalid.png',mimeType:'image/png',buffer:invalid})
+  await expect(page.getByRole('alert')).toContainText('This is not a LodgeLedger lodge QR code.')
+  const qr=await QRCode.toBuffer('https://lodgeledger-tz.vercel.app/guest/'+lodge,{width:400})
+  await page.locator('input[type=file]').setInputFiles({name:'lodge.png',mimeType:'image/png',buffer:qr})
   await expect(page).toHaveURL(new RegExp('/guest/'+lodge))
   await expect(page.getByRole('heading',{name:'Your details'})).toBeVisible()
+  await expect(page.getByText('Test Lodge',{exact:true})).toBeVisible()
   await page.getByLabel('Full name').fill('Guest Tester')
   await page.getByLabel('Mobile number').fill('+14155550123')
   await page.getByLabel('Identification type').selectOption('Passport')
@@ -74,4 +86,40 @@ test('mobile guest flow: submit, find via ID, confirm payment, download receipt'
   const pdf=await download
   expect(pdf.suggestedFilename()).toMatch(/\.pdf$/)
   expect((await stat((await pdf.path())!)).size).toBeGreaterThan(500)
+})
+
+
+test('camera scans the QR, opens the correct lodge, and releases the camera',async({page})=>{
+  const lodge='10000000-0000-4000-8000-000000000002'
+  const qr=await QRCode.toDataURL('https://lodgeledger-tz.vercel.app/guest/'+lodge,{width:420})
+  await page.addInitScript((imageUrl:string)=>{
+    Object.defineProperty(navigator.mediaDevices,'getUserMedia',{
+      configurable:true,
+      value:async()=>{
+        const canvas=document.createElement('canvas')
+        canvas.width=640;canvas.height=480
+        const ctx=canvas.getContext('2d')!
+        const image=new Image()
+        await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(new Error('QR image failed'));image.src=imageUrl})
+        const draw=()=>{ctx.fillStyle='#fff';ctx.fillRect(0,0,640,480);ctx.drawImage(image,110,30,420,420)}
+        draw()
+        const stream=canvas.captureStream(15)
+        const track=stream.getVideoTracks()[0]
+        const timer=window.setInterval(draw,40)
+        const originalStop=track.stop.bind(track)
+        track.stop=()=>{window.clearInterval(timer);originalStop();document.body.dataset.qrCameraStopped='true'}
+        return stream
+      }
+    })
+  },qr)
+  await page.route('https://guest-test.supabase.co/rest/v1/rpc/guest_lodge_catalog',route=>{
+    expect(route.request().postDataJSON().p_lodge).toBe(lodge)
+    return route.fulfill({json:{name:'Scanned Lodge',enabled:true,rooms:[]}})
+  })
+  await page.goto('/')
+  await page.getByRole('link',{name:/Check In Scan lodge QR code/}).click()
+  await expect(page).toHaveURL(new RegExp('/guest/'+lodge+'$'))
+  await expect(page.getByRole('heading',{name:'Your details'})).toBeVisible()
+  await expect(page.getByText('Scanned Lodge',{exact:true})).toBeVisible()
+  await expect(page.locator('body')).toHaveAttribute('data-qr-camera-stopped','true')
 })

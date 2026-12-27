@@ -1,11 +1,10 @@
 import { useRef, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, BedDouble, CheckCircle2, ClipboardCheck, Copy, Download, LogIn, LogOut, ReceiptText, RefreshCw, ShieldCheck, Wallet } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BedDouble, CheckCircle2, ClipboardCheck, Copy, Download, LogOut, ReceiptText, RefreshCw, ShieldCheck, Wallet } from 'lucide-react'
 import { getSupabaseError, supabase } from '../../lib/supabase'
 import { countryCodeOptions } from '../../lib/countries'
 import { formatTZS } from '../../lib/money'
-import { isGuestCode } from '../../lib/guestCode'
 import { TextField, SubmitButton } from '../../components/FormField'
 import { SkeletonCard } from '../../components/Skeleton'
 
@@ -55,14 +54,13 @@ async function receiptPDF(lodge: string,r: Receipt) {
 export function GuestSelfService({ lodgeIdOverride, initialCode, onReturnHome }: { lodgeIdOverride?: string; initialCode?: string; onReturnHome?: () => void } = {}) {
   const {lodgeId: routeLodgeId=''}=useParams()
   const lodgeId=lodgeIdOverride ?? routeLodgeId
-  const [params]=useSearchParams()
-  const [mode,setMode]=useState<'start'|'details'|'rooms'|'lookup'|'stay'>(initialCode ? 'stay' : params.get('checkin') === '1' ? 'details' : 'start')
+  const navigate=useNavigate()
+  const [mode,setMode]=useState<'details'|'rooms'|'stay'>(initialCode ? 'stay' : 'details')
   const [details,setDetails]=useState<Details|null>(null)
   const [nights,setNights]=useState(1)
   const [selected,setSelected]=useState<string>('')
   const codeRef=useRef(crypto.randomUUID())
   const [code,setCode]=useState(initialCode ?? '')
-  const [input,setInput]=useState('')
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const [copied,setCopied]=useState(false)
@@ -74,7 +72,7 @@ export function GuestSelfService({ lodgeIdOverride, initialCode, onReturnHome }:
   }})
   const lodge=catalog.data?.name??'Lodge guest service'
   function choose(next: typeof mode){setError('');setCopied(false);setMode(next)}
-  function startOver(){setCode('');setInput('');setDetails(null);setSelected('');setNights(1);codeRef.current=crypto.randomUUID();choose('start')}
+  function goHome(){if(onReturnHome)onReturnHome();else navigate('/')}
   async function requestCheckin(){
     const room=catalog.data?.rooms.find(r=>r.id===selected)
     if(!supabase||!details||!room||busy)return
@@ -89,20 +87,16 @@ export function GuestSelfService({ lodgeIdOverride, initialCode, onReturnHome }:
   return <main className="guest-flow">
     <header className="guest-brand"><Link to="/" className="brand guest-brand-link"><span className="brand-mark">LL</span><div><b>LodgeLedger</b><em>TZ</em></div></Link><ShieldCheck size={20} aria-label="Lodge guest service" /></header>
     <section className="guest-card-shell">
-      {catalog.isPending&&supabase&&(mode==='start'||mode==='details')?<SkeletonCard lines={4}/>:<>
+      {catalog.isPending&&supabase&&mode==='details'?<SkeletonCard lines={4}/>:<>
       <div className="guest-intro">
-        {mode!=='start'&&<button type="button" className="guest-back" onClick={()=>mode==='rooms'?choose('details'):onReturnHome?onReturnHome():startOver()}><ArrowLeft size={17}/> Back</button>}
+        <button type="button" className="guest-back" onClick={()=>mode==='rooms'?choose('details'):goHome()}><ArrowLeft size={17}/> Back</button>
         <span className="guest-lodge-name">{lodgeName??'Guest services'}</span>
-        <h1>{mode==='start'?'Welcome':mode==='details'?'Your details':mode==='rooms'?'Choose your room':mode==='lookup'?'Enter your guest ID':'Your guest request'}</h1>
+        <h1>{mode==='details'?'Your details':mode==='rooms'?'Choose your room':'Your guest request'}</h1>
         {(mode==='details'||mode==='rooms')&&<p>{mode==='details'?'Step 1 of 2':'Step 2 of 2'}</p>}
       </div>
       {!supabase&&<p className="form-error" role="alert">Guest services are not configured. Please visit reception.</p>}
       {catalog.error&&<p className="form-error" role="alert">{getSupabaseError(catalog.error)}</p>}
-      {mode==='start'&&<div className="guest-actions">
-        <button className="guest-action primary-action" disabled={!catalog.data?.enabled} onClick={()=>choose('details')}><LogIn size={23}/><span><strong>Check in</strong><small>{catalog.data?.enabled?'Enter your details and select a room':'Check-in requests are currently disabled'}</small></span><ArrowRight size={19}/></button>
-        <button className="guest-action" disabled={!supabase} onClick={()=>choose('lookup')}><LogOut size={23}/><span><strong>Checkout, payment & receipts</strong><small>Use your guest ID</small></span><ArrowRight size={19}/></button>
-      </div>}
-      {mode==='details'&&!catalog.data?.enabled&&<div className="guest-notice">Check-in is currently unavailable. Please contact reception or <Link to="/guest/check-in">choose another lodge</Link>.</div>}
+      {mode==='details'&&!catalog.data?.enabled&&<div className="guest-notice">Check-in is currently unavailable. Please contact reception or <Link to="/guest/check-in">scan another QR code</Link>.</div>}
       {(mode==='rooms'||(mode==='details'&&catalog.data?.enabled))&&<div hidden={mode==='rooms'}><GuestDetailsForm initial={details} onNext={(d)=>{setDetails(d);choose('rooms')}}/></div>}
       {mode==='rooms'&&<>
         <label className="guest-field">Nights<input type="number" min={1} max={365} step={1} value={nights} onChange={e=>{const n=Number(e.target.value);if(Number.isInteger(n)&&n>=1&&n<=365){setNights(n);setSelected('')}}}/></label>
@@ -113,13 +107,9 @@ export function GuestSelfService({ lodgeIdOverride, initialCode, onReturnHome }:
         <p className="guest-small">Room assignment requires reception approval.</p>
         <button type="button" className="primary wide" disabled={!selected||busy||!catalog.data?.rooms.some(r=>r.id===selected)} onClick={()=>void requestCheckin()}>{busy?'Submitting…':'Complete check-in request'}</button>
       </>}
-      {mode==='lookup'&&<form className="guest-form" onSubmit={e=>{e.preventDefault();const value=input.trim().replace(/^GUEST[- ]/i,'');if(!isGuestCode(value)){setError('Enter the full guest ID.');return}setCode(value.toLowerCase());choose('stay')}}>
-        <TextField name="guestId" label="Guest ID" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required value={input} onChange={e=>setInput(e.target.value)} autoComplete="off" spellCheck={false}/>
-        <SubmitButton busy={false} idle="Find my stay" pending="Loading…"/>
-      </form>}
-      {mode==='stay'&&<>{stay.isPending?<SkeletonCard lines={4}/>:stay.error?<><p className="form-error">{getSupabaseError(stay.error)}</p><button className="secondary wide" onClick={()=>onReturnHome?onReturnHome():choose('lookup')}>Enter another guest ID</button></>:stay.data&&<>
+      {mode==='stay'&&<>{stay.isPending?<SkeletonCard lines={4}/>:stay.error?<><p className="form-error">{getSupabaseError(stay.error)}</p><button className="secondary wide" onClick={()=>{if(onReturnHome)onReturnHome();navigate('/guest/find-stay')}}>Enter another guest ID</button></>:stay.data&&<>
         <section className={'guest-status '+stay.data.status.toLowerCase()} role="status"><ClipboardCheck size={23}/><div><strong>{stay.data.status==='PENDING'?'Waiting for reception':stay.data.status==='APPROVED'?(stay.data.checkout_requested?'Checkout requested':'Check-in approved'):stay.data.status==='CHECKED_OUT'?'Checked out':stay.data.status==='EXPIRED'?'Request expired':'Request declined'}</strong><p>{stay.data.status==='PENDING'?'Show your ID to reception if needed.':stay.data.status==='DECLINED'||stay.data.status==='EXPIRED'?'Please speak to reception or start a new check-in.':stay.data.checkout_requested&&stay.data.status==='APPROVED'?'Reception will verify payment and confirm checkout.':stay.data.status==='CHECKED_OUT'?'Thank you for staying with us.':'Your room is confirmed.'}</p></div></section>
-        <div className="guest-id-box"><span>Your private guest ID</span><code>{code}</code><div className="guest-inline"><button className="secondary" onClick={()=>void navigator.clipboard.writeText(code).then(()=>setCopied(true)).catch(()=>setError('Copy the guest ID manually.'))}><Copy size={16}/>{copied?'Copied':'Copy ID'}</button><button className="secondary" onClick={()=>saveText('LodgeLedger-Guest-ID.txt',lodge+'\nGuest ID: '+code+'\nReturn to '+window.location.origin+'/guest/'+lodgeId+'\nKeep this ID private.')}><Download size={16}/>Save ID</button></div></div>
+        <div className="guest-id-box"><span>Your private guest ID</span><code>{code}</code><div className="guest-inline"><button className="secondary" onClick={()=>void navigator.clipboard.writeText(code).then(()=>setCopied(true)).catch(()=>setError('Copy the guest ID manually.'))}><Copy size={16}/>{copied?'Copied':'Copy ID'}</button><button className="secondary" onClick={()=>saveText('LodgeLedger-Guest-ID.txt',lodge+'\nGuest ID: '+code+'\nReturn to '+window.location.origin+'/guest/find-stay\nKeep this ID private.')}><Download size={16}/>Save ID</button></div></div>
         <GuestStayActions key={code} lodgeId={lodgeId} code={code} lodge={lodge} data={stay.data} refresh={async()=>{await stay.refetch()}}/>
         <button className="secondary wide" onClick={()=>void stay.refetch()} disabled={stay.isFetching}><RefreshCw size={16}/> {stay.isFetching?'Refreshing…':'Refresh status'}</button>
         <p className="guest-small">Keep this ID private.</p>

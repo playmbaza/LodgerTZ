@@ -56,9 +56,9 @@ test('all retired portal URLs redirect to sign in', async ({ page }) => {
 test('public lodge QR route opens the guest flow without a staff dashboard', async ({page})=>{
   await page.route('https://guest-test.supabase.co/rest/v1/rpc/guest_lodge_catalog',route=>route.fulfill({json:{name:'Test Lodge',enabled:true,rooms:[]}}))
   await page.goto('/guest/10000000-0000-4000-8000-000000000001')
-  await expect(page.getByRole('heading',{name:'Welcome'})).toBeVisible()
-  await expect(page.getByRole('button',{name:/Check in/})).toBeVisible()
-  await expect(page.getByRole('button',{name:/Checkout, payment & receipts/})).toBeVisible()
+  await expect(page.getByRole('heading',{name:'Your details'})).toBeVisible()
+  await expect(page.getByLabel('Full name')).toBeVisible()
+  await expect(page.getByLabel('Lodge name or location')).toHaveCount(0)
   await expect(page.getByText('Authenticated workspace')).toHaveCount(0)
 })
 
@@ -112,7 +112,7 @@ test('new owner registers and signs in immediately without an email confirmation
 test('homepage is guest-first and staff login is separate', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Welcome to LodgeLedger' })).toBeVisible()
-  await expect(page.getByRole('link', { name: /Check In Enter/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Check In Scan lodge QR code/ })).toBeVisible()
   await expect(page.getByRole('link', { name: /Check Out \/ Payment/ })).toBeVisible()
   await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0)
   await page.getByRole('link', { name: /Login Owner and reception only/ }).click()

@@ -21,6 +21,7 @@
     "@tanstack/react-query": "^5.90.12",
     "i18next": "^27.2.11",
     "jspdf": "^4.2.1",
+    "jsqr": "1.4.0",
     "lucide-react": "^0.468.0",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",

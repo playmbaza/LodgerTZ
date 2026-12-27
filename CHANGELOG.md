@@ -13,3 +13,8 @@
 - Reception request inbox with check-in, payment verification and checkout approvals.
 - Verified internal receipt PDF downloads and balance-gated checkout.
 - No guest dashboard or third staff role.
+
+## 2.2 — QR-only guest check-in
+- In-app camera or QR photo scanning opens the correct lodge directly.
+- Existing printed QR links open guest details; public lodge-name search removed.
+- Checkout, payment and receipts use the private Guest ID.

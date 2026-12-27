@@ -39,10 +39,10 @@ export function GuestQRPanel({lodgeId,owner=false}:{lodgeId:string;owner?:boolea
     catch(e){setError(getSupabaseError(e))}finally{setBusy(false)}
   }
   if(settings.isPending)return <SkeletonCard lines={3}/>
-  return <article className="panel guest-qr-panel"><div className="section-heading"><div><h2><QrCode size={19}/> Guest self-service</h2><p className="muted-text">Guests can scan this QR code or search for your lodge.</p></div></div>
+  return <article className="panel guest-qr-panel"><div className="section-heading"><div><h2><QrCode size={19}/> Guest self-service</h2><p className="muted-text">Guests scan this QR code to check in.</p></div></div>
     {settings.error?<p className="form-error">{getSupabaseError(settings.error)}</p>:settings.data&&<>
-      <div className="guest-qr-layout"><div className="guest-qr-image">{qr&&<img src={qr} alt={'Scan to open '+settings.data.name+' guest check-in'} width={200} height={200}/>}</div><div><h3>{settings.data.name}</h3><p className="guest-notice">{settings.data.enabled?'Guest check-in and public lodge search enabled':'New guest check-ins disabled'}</p>
-        {owner&&<button className="primary" disabled={busy} onClick={()=>void toggle()}>{busy?'Saving…':settings.data.enabled?'Disable new guest requests':'Enable guest check-in & search'}</button>}
+      <div className="guest-qr-layout"><div className="guest-qr-image">{qr&&<img src={qr} alt={'Scan to open '+settings.data.name+' guest check-in'} width={200} height={200}/>}</div><div><h3>{settings.data.name}</h3><p className="guest-notice">{settings.data.enabled?'Guest check-in enabled':'New guest check-ins disabled'}</p>
+        {owner&&<button className="primary" disabled={busy} onClick={()=>void toggle()}>{busy?'Saving…':settings.data.enabled?'Disable new guest requests':'Enable guest check-in'}</button>}
         <div className="guest-inline"><button className="secondary" onClick={()=>void navigator.clipboard.writeText(url).then(()=>setCopied(true)).catch(()=>setError('Could not copy link. Open it instead.'))}><Copy size={16}/>{copied?'Copied':'Copy link'}</button>{qr&&<a className="secondary" href={qr} download="LodgeLedger-guest-QR.png"><Download size={16}/> QR code</a>}<a className="secondary" href={url} target="_blank" rel="noreferrer"><ExternalLink size={16}/> Open</a></div>
         <p className="guest-small">Existing guest IDs remain valid when check-in is disabled.</p>
       </div></div>

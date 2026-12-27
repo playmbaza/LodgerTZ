@@ -24,4 +24,4 @@ Required hosted Auth settings: allow email/password authentication and keep dire
 
 Run `TEST_FRESH_INSTALL=1 npm run test:db -- --maxWorkers=1` to exercise the fresh production schema and the historical checks locally.
 
-The guest-first homepage searches only active lodges that have enabled guest self-service. Returning guests may resolve their lodge using their private guest ID (same expiry as the existing stay RPC). Only the lodge UUID is returned; guest IDs stay out of URLs and client storage. Direct QR links continue to work.
+The guest-first homepage identifies the lodge from its QR code or direct guest link. The QR-only migration removes the public directory search RPC. Returning guests may resolve their lodge using their private guest ID (same expiry as the existing stay RPC). Only the lodge UUID is returned; guest IDs stay out of URLs and client storage. Direct QR links continue to work.

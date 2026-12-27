@@ -432,9 +432,18 @@ code{font-family:var(--font-mono);font-size:12px;color:var(--text-muted)}
 .guest-home .guest-action.primary-action:hover { background: #06634d; }
 .guest-home-staff { padding-top: 18px; border-top: 1px solid #dbe7e0; }
 .guest-home-staff .guest-action { background: #f7f9f8; min-height: 67px; }
-.guest-qr-tip { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 10px; background: #f1f8f4; color: #315b4a; }
-.guest-qr-tip svg { flex: none; }
-.guest-qr-tip p { font-size: 13px; line-height: 1.5; margin: 0; }
-.guest-home:has(.guest-qr-tip) { justify-content: flex-start; }
 .guest-home .primary.wide { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .guest-home a:focus-visible, .guest-brand-link:focus-visible { outline: 3px solid #8cbfae; outline-offset: 3px; }
+
+/* QR-only guest check-in. Camera frames are decoded locally. */
+.guest-qr-scanner { display:grid; gap:12px; min-width:0; }
+.guest-camera-preview { position:relative; aspect-ratio:4/3; overflow:hidden; border-radius:16px; background:#102f29; color:#fff; isolation:isolate; }
+.guest-camera-preview video { width:100%; height:100%; object-fit:cover; display:block; }
+.guest-camera-preview.camera-inactive video { visibility:hidden; }
+.guest-camera-target { position:absolute; width:64%; aspect-ratio:1; max-height:82%; top:50%; left:50%; transform:translate(-50%,-50%); border:2px solid #d9fff2; border-radius:14px; box-shadow:0 0 0 100vmax #071d1780; display:grid; place-items:center; pointer-events:none; color:#d9fff2b0; }
+.guest-camera-placeholder { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; color:#d2e7df; font-size:14px; }
+.guest-qr-scanner .primary,.guest-qr-scanner .secondary { min-height:44px; display:flex; gap:8px; align-items:center; justify-content:center; }
+.guest-qr-file { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.guest-qr-scanner .guest-small { margin:0; }
+.scanner-status { text-align:center; }
+.guest-home:has(.guest-qr-scanner) { justify-content:flex-start; }

@@ -243,10 +243,7 @@ describe('Multi-guest and reception-completion workflows', () => {
     await database.exec('set role anon')
     let request:string
     try {
-      const directory=(await database.query<{id:string;name:string;district:string;region:string}>('select * from public.guest_find_lodges($1)',[' Lodge '])).rows
-      expect(directory).toEqual([{id:ids.lodgeOne,name:'Test Lodge',district:'Test District',region:'Test Region'}])
-      expect((await database.query('select * from public.guest_find_lodges($1)',['L'])).rows).toHaveLength(0)
-      expect((await database.query('select * from public.guest_find_lodges($1)',['%%'])).rows).toHaveLength(0)
+      expect((await database.query<{removed:boolean}>("select to_regprocedure('public.guest_find_lodges(text)') is null as removed")).rows[0].removed).toBe(true)
       await expect(database.query('select public.guest_find_stay_lodge($1)',[crypto.randomUUID()])).rejects.toThrow(/not found or expired/i)
       const cat=(await database.query<{catalog:{enabled:boolean;rooms:{id:string}[]}}>('select public.guest_lodge_catalog($1,1) as catalog',[ids.lodgeOne])).rows[0].catalog
       expect(cat.enabled).toBe(true);expect(cat.rooms.some(r=>r.id===room)).toBe(true)
