@@ -80,8 +80,7 @@ export function GuestInbox({lodgeId,owner=false}:{lodgeId:string;owner?:boolean}
   }
   if(queue.isPending)return <SkeletonCard lines={5}/>
   return <>
-    <GuestQRPanel lodgeId={lodgeId} owner={owner}/>
-    <div className="section-heading"><div><h2>{tr("Guest requests")}</h2>{queue.dataUpdatedAt>0&&<small className="muted-text">{tr("Last updated")} {new Date(queue.dataUpdatedAt).toLocaleTimeString(isSwahili()?"sw-TZ":"en-TZ",{timeZone:"Africa/Dar_es_Salaam",hour:"2-digit",minute:"2-digit",second:"2-digit"})}</small>}</div><button className="secondary" onClick={()=>void queue.refetch()} disabled={queue.isFetching}>{tr(queue.isFetching?"Updating…":"Refresh")}</button></div>
+    <div className="section-heading"><div><h2>{tr("Guest requests")}</h2>{queue.dataUpdatedAt>0&&<small className="muted-text">{tr("Last updated")} {new Date(queue.dataUpdatedAt).toLocaleTimeString(isSwahili()?"sw-TZ":"en-TZ",{timeZone:"Africa/Dar_es_Salaam",hour:"2-digit",minute:"2-digit",second:"2-digit"})}</small>}</div><div className="guest-inline"><Link className="secondary" to={owner?"/owner/guest-qr":"/reception/guest-qr"}>{tr("Guest QR")}</Link><button className="secondary" onClick={()=>void queue.refetch()} disabled={queue.isFetching}>{tr(queue.isFetching?"Updating…":"Refresh")}</button></div></div>
     {queue.error&&<p className="form-error" role="alert">{tr(queue.data?"Connection interrupted. Showing last received data.":"Could not refresh the guest requests.")} {uiError(getSupabaseError(queue.error))}</p>}{error&&<p className="form-error" role="alert">{uiError(error)}</p>}{message&&<p className="form-success" role="status">{tr(message)}</p>}
     {queue.data&&<div className="guest-queue">
       <section className="panel"><h2>{tr("Check-ins (")}{queue.data.checkins.length})</h2>{queue.data.checkins.length===0&&<p className="muted-text">{tr("No pending check-ins.")}</p>}

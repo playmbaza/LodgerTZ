@@ -819,4 +819,55 @@ describe('Multi-guest and reception-completion workflows', () => {
     expect((await database.query('select public.guest_stay_status_v2($1,$2) as s',[ids.lodgeOne,code])).rows[0]).toMatchObject({s:{status:'CHECKED_OUT',balance:0,paid:30000}})
   })
 
+  it('reports live scoped Tanzania date totals and rejects receptionist and foreign lodge access', async()=>{
+    await actAs(database,ids.owner)
+    const r=(await database.query<{data:{lodges:{lodge_id:string;staff:number;collected:number}[];daily:{day:string}[]}}>("select public.owner_period_report(null,'2026-12-01','2027-01-01') as data")).rows[0].data
+    expect(r.lodges.some(l=>l.lodge_id===ids.lodgeOne)).toBe(true)
+    expect(r.lodges.some(l=>l.lodge_id===ids.lodgeTwo)).toBe(false)
+    expect(r.daily).toHaveLength(31)
+    expect(r.daily[0].day).toBe('2026-12-01')
+    const live=(await database.query<{data:{lodges:{lodge_id:string;collected:number;staff:number}[]}}>("select public.owner_period_report($1,(now() at time zone 'Africa/Dar_es_Salaam')::date,(now() at time zone 'Africa/Dar_es_Salaam')::date+1) as data",[ids.lodgeOne])).rows[0].data.lodges[0]
+    const cash=(await database.query<{amount:number}>("select coalesce(sum(amount),0) amount from public.payments where lodge_id=$1 and (received_at at time zone 'Africa/Dar_es_Salaam')::date=(now() at time zone 'Africa/Dar_es_Salaam')::date",[ids.lodgeOne])).rows[0]
+    expect(Number(live.collected)).toBe(Number(cash.amount))
+    expect(Number(live.collected)).toBeGreaterThan(0)
+    expect(Number(live.staff)).toBeGreaterThan(0)
+    await expect(database.query("select public.owner_period_report($1,'2026-12-01','2027-01-01')",[ids.lodgeTwo])).rejects.toThrow(/owner access/)
+    await expect(database.query("select public.owner_period_report(null,'2020-01-01','2027-01-01')")).rejects.toThrow(/date range/)
+    await actAs(database,ids.receptionist)
+    await expect(database.query("select public.owner_period_report(null,'2026-12-01','2027-01-01')")).rejects.toThrow(/owner access/)
+  })
+  it('archives only completed stays, keeps payments, and stores internal guest reports idempotently',async()=>{
+    await actAs(database,ids.owner)
+    const stay=(await database.query<{id:string}>("select s.id from public.stays s join public.guests g on g.id=s.guest_id where g.full_name='Owner Approved Guest' and s.lodge_id=$1",[ids.lodgeOne])).rows[0].id
+    const active=(await database.query<{id:string}>("select id from public.stays where lodge_id=$1 and check_out is null limit 1",[ids.lodgeOne])).rows[0]?.id
+    if(active)await expect(database.query('select public.owner_set_stay_archived($1,$2,true)',[ids.lodgeOne,active])).rejects.toThrow(/completed stays/)
+    const request=crypto.randomUUID()
+    for(let i=0;i<2;i++)await database.query('select public.owner_report_guest($1,$2,$3,$4)',[ids.lodgeOne,stay,'Internal test report',request])
+    await database.query('select public.owner_set_stay_archived($1,$2,true)',[ids.lodgeOne,stay])
+    const archived=(await database.query('select * from public.owner_stay_ledger_v3($1,true,100)',[ids.lodgeOne])).rows
+    expect(archived.find(r=>r.stay_id===stay)).toMatchObject({latest_report:'Internal test report'})
+    expect(Number(archived.find(r=>r.stay_id===stay)?.report_count)).toBe(1)
+    expect(Number(archived.find(r=>r.stay_id===stay)?.paid)).toBe(30000)
+    expect((await database.query('select * from public.owner_stay_ledger_v3($1,false,100)',[ids.lodgeOne])).rows.some(r=>r.stay_id===stay)).toBe(false)
+    await database.query('select public.owner_set_stay_archived($1,$2,false)',[ids.lodgeOne,stay])
+    expect((await database.query('select * from public.owner_stay_ledger_v3($1,false,100)',[ids.lodgeOne])).rows.some(r=>r.stay_id===stay)).toBe(true)
+    await actAs(database,ids.receptionist)
+    await expect(database.query('select public.owner_report_guest($1,$2,$3,$4)',[ids.lodgeOne,stay,'Forbidden report',crypto.randomUUID()])).rejects.toThrow(/owner access/)
+  })
+  it('edits and closes empty lodges without deleting them and blocks closure of an active lodge',async()=>{
+    await actAs(database,ids.owner)
+    await expect(database.query('select public.owner_archive_lodge($1)',[ids.lodgeOne])).rejects.toThrow(/active stays|receptionists/)
+    const id=(await database.query<{id:string}>('select public.owner_create_lodge($1,$2,$3,$4,$5,$6) id',['Archive fixture','Owner Fixture','+255712345678',ids.ward,'Archive street',crypto.randomUUID()])).rows[0].id
+    await database.query('select public.owner_update_lodge_details($1,$2,$3,$4,$5)',[id,'Updated archive lodge','Updated owner','+255712345678','New address'])
+    await database.query('select public.owner_select_lodge($1)',[id])
+    await database.query('select public.owner_archive_lodge($1)',[id])
+    const archived=(await database.query('select name,status,guest_self_service_enabled from public.lodges where id=$1',[id])).rows[0]
+    expect(archived).toMatchObject({name:'Updated archive lodge',status:'DISABLED',guest_self_service_enabled:false})
+    await expect(database.query('select public.owner_select_lodge($1)',[id])).rejects.toThrow(/owner access/)
+    const selected=(await database.query('select lodge_id from public.profiles where user_id=$1',[ids.owner])).rows[0].lodge_id
+    expect(selected).not.toBe(id)
+    await database.query('select public.owner_update_my_profile($1,$2)',['Updated owner profile','+255712345679'])
+    expect((await database.query('select full_name,phone from public.profiles where user_id=$1',[ids.owner])).rows[0]).toMatchObject({full_name:'Updated owner profile',phone:'+255712345679'})
+  })
+
 })

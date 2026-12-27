@@ -1,8 +1,9 @@
 import { tr, useUiLanguage, uiError } from "../lib/i18n"
+import { LodgeSettings } from './owner/OwnerWorkspace'
 import { JurisdictionFields } from '../components/JurisdictionFields'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getSupabaseError, fetchAuthProfile, supabase } from '../lib/supabase'
 import { useAppStore } from '../stores/appStore'
 import { AuthLayout } from '../components/AuthLayout'
@@ -208,12 +209,13 @@ export function OwnerLodgesPage() {
   const setProfile=useAppStore(state=>state.setAuthenticatedProfile)
   const client=useQueryClient()
   const [adding,setAdding]=useState(false)
+  const [editingLodge,setEditingLodge]=useState<string|null>(null)
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const [location,setLocation]=useState({region:'',district:'',council:'',ward:''})
   const requestId=useRef(crypto.randomUUID())
   const lodges=useQuery({queryKey:['owner-lodges'],enabled:Boolean(supabase),queryFn:async()=>{
-    const {data,error}=await supabase!.from('lodges').select('id,name,ward').order('name')
+    const {data,error}=await supabase!.from('lodges').select('id,name,ward').eq('status','ACTIVE').order('name')
     if(error)throw error
     return data
   }})
@@ -233,6 +235,15 @@ export function OwnerLodgesPage() {
     setBusy(true);setError('')
     try{await select(id)}catch(e){setError(getSupabaseError(e))}finally{setBusy(false)}
   }
+  async function closeLodge(id:string,name:string){
+    if(!supabase||busy||!window.confirm(tr("Close this lodge? Its QR will stop accepting guests. Previous records are retained.")+"\n"+name))return
+    setBusy(true);setError('')
+    try{
+      const {error}=await supabase.rpc('owner_archive_lodge',{p_lodge:id});if(error)throw error
+      const {data}=await supabase.auth.getUser();if(!data.user)throw new Error('Sign in again.')
+      setProfile(await fetchAuthProfile(data.user.id));setEditingLodge(null);await client.invalidateQueries()
+    }catch(e){setError(getSupabaseError(e))}finally{setBusy(false)}
+  }
   async function create(event:React.FormEvent<HTMLFormElement>){
     event.preventDefault()
     if(!supabase||busy||!location.ward)return
@@ -249,13 +260,14 @@ export function OwnerLodgesPage() {
   }
   return <div className="receptionists-page">
     <section className="panel form-stack">
-      <div className="section-heading"><h2>{tr("My lodges")}</h2><button className="primary" type="button" disabled={busy} onClick={()=>setAdding(value=>!value)}><Plus size={17}/>{adding?tr("Cancel"):tr("Add lodge")}</button></div>
+      <div className="section-heading"><h2>{tr("My lodges")}</h2><button className="primary" type="button" disabled={busy} onClick={()=>{setEditingLodge(null);setAdding(value=>!value)}}><Plus size={17}/>{adding?tr("Cancel"):tr("Add lodge")}</button></div>
       {typeof identity.data==='string'&&identity.data&&<ReceptionistLogin login={identity.data}/>}
       {error&&<p className="form-error" role="alert">{uiError(error)}</p>}
       {lodges.isPending?<SkeletonCard lines={3}/>:lodges.error?<p className="form-error">{uiError(getSupabaseError(lodges.error))}</p>:<div className="owner-lodge-list">
-        {(lodges.data??[]).map(l=><div className="owner-lodge-item" key={l.id}><div><strong>{l.name}</strong><p className="muted-text">{l.ward}</p></div>{l.id===lodgeId?<StatusPill value="ACTIVE"/>:<button className="secondary" disabled={busy} onClick={()=>void open(l.id)}>{tr("Open lodge")}</button>}</div>)}
+        {(lodges.data??[]).map(l=><div className="owner-lodge-item" key={l.id}><div><strong>{l.name}</strong><p className="muted-text">{l.ward}</p></div><div className="ledger-actions">{l.id===lodgeId?<StatusPill value="ACTIVE"/>:<button className="secondary" disabled={busy} onClick={()=>void open(l.id)}>{tr("Open lodge")}</button>}<button className="secondary" disabled={busy} onClick={()=>{setAdding(false);setEditingLodge(l.id)}}>{tr("Edit details")}</button><button className="secondary danger-text" disabled={busy} onClick={()=>void closeLodge(l.id,l.name)}>{tr("Delete lodge")}</button></div></div>)}
       </div>}
     </section>
+    {editingLodge&&<LodgeSettings key={editingLodge} lodgeId={editingLodge} startEditing onDone={()=>setEditingLodge(null)}/>}
     {adding&&<section className="panel"><h2 className="panel-title">{tr("Add another lodge")}</h2><form className="form-stack" onSubmit={event=>void create(event)}>
       <TextField label={tr("Lodge name")} name="name" required minLength={2} maxLength={200}/>
       <TextField label={tr("Owner name")} name="owner" required minLength={2} maxLength={120}/>
@@ -297,6 +309,7 @@ export function OwnerStaffPage() {
   const queryClient = useQueryClient()
   const requestId = useRef(crypto.randomUUID())
   const [chosenLodge, setChosenLodge] = useState<string | null>(null)
+  const [creating,setCreating]=useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -312,7 +325,7 @@ export function OwnerStaffPage() {
     enabled: Boolean(supabase),
     queryFn: async () => {
       if (!supabase) throw new Error('Supabase is not configured.')
-      const { data, error: requestError } = await supabase.from('lodges').select('id,name,ward').order('name')
+      const { data, error: requestError } = await supabase.from('lodges').select('id,name,ward').eq('status','ACTIVE').order('name')
       if (requestError) throw requestError
       return data
     }
@@ -332,6 +345,10 @@ export function OwnerStaffPage() {
     }
   })
 
+  const otherLodges=lodges.filter(l=>l.id!==selectedLodgeId)
+  const otherStaff=useQueries({queries:otherLodges.map(l=>({queryKey:['owner-staff',l.id],queryFn:async()=>{
+    const {data,error}=await supabase!.rpc('owner_staff_directory_v5',{p_lodge:l.id});if(error)throw error;return data
+  }}))})
   const visibleCreated = createdAccount?.lodgeId === selectedLodgeId ? createdAccount : null
   const createdStaff = (staffQuery.data ?? []).find((staff) => staff.login_id === visibleCreated?.login)
   useEffect(() => {
@@ -392,7 +409,7 @@ export function OwnerStaffPage() {
       if (typeof data?.loginId !== 'string') throw new Error('Account setup did not return a sign-in ID. Retry with the same details.')
       requestId.current = crypto.randomUUID()
       form.reset()
-      setCreatedAccount({ login: data.loginId, name: body.fullName, lodgeId: selectedLodge.id })
+      setCreatedAccount({ login: data.loginId, name: body.fullName, lodgeId: selectedLodge.id });setCreating(false)
       await queryClient.invalidateQueries({ queryKey: ['owner-staff', selectedLodgeId] })
     } catch (requestError) {
       setError(getSupabaseError(requestError))
@@ -491,6 +508,7 @@ export function OwnerStaffPage() {
   return <div className="receptionists-page">
     {lodges.length > 1 && <label className="lodge-picker">{tr("Lodge")}<select value={selectedLodgeId ?? ''} disabled={busy} onChange={(event) => {
         setChosenLodge(event.target.value)
+        setCreating(false)
         setCreatedAccount(null)
         setStaffReason('')
         setStaffAction(null)
@@ -507,6 +525,7 @@ export function OwnerStaffPage() {
     {error && <p className="form-error" role="alert">{uiError(error)}</p>}
     {message && <p className="form-success" role="status">{tr(message)}</p>}
 
+    {!visibleCreated&&<div className="section-heading"><h2>{tr("Receptionists")}</h2><button className="primary" disabled={busy} onClick={()=>{setCreating(v=>!v);setError(null)}}><Plus size={17}/>{tr(creating?"Cancel":"Add receptionist")}</button></div>}
     {visibleCreated ? <section className="panel staff-created" aria-labelledby="staff-created-title">
       <div className="staff-created-summary">
         <CheckCircle2 size={26} aria-hidden="true" />
@@ -519,8 +538,8 @@ export function OwnerStaffPage() {
       </div>
       <ReceptionistLogin key={visibleCreated.login} login={visibleCreated.login} />
       <p className="muted-text">{tr("Share the login ID and password privately.")}</p>
-      <button type="button" className="primary staff-add-another" disabled={busy} onClick={() => setCreatedAccount(null)}><Plus size={18} aria-hidden="true" />{" " + tr("Add another receptionist")}</button>
-    </section> : <section className="panel staff-create-form">
+      <button type="button" className="primary staff-add-another" disabled={busy} onClick={() => {setCreatedAccount(null);setCreating(true)}}><Plus size={18} aria-hidden="true" />{" " + tr("Add another receptionist")}</button>
+    </section> : creating ? <section className="panel staff-create-form">
       <h2 className="panel-title">{tr("Create receptionist access")}{selectedLodge ? ` · ${selectedLodge.name}` : ''}</h2>
       <form key={selectedLodgeId} className="form-stack" onSubmit={(event) => void createAccess(event)}>
         <div className="form-grid">
@@ -535,11 +554,11 @@ export function OwnerStaffPage() {
         </div>
         <div><SubmitButton busy={busy} disabled={!selectedLodge} className="primary staff-create-button" idle={tr("Create access")} pending={tr("Creating…")} /></div>
       </form>
-    </section>}
+    </section>:null}
 
     <section className="panel staff-directory" aria-labelledby="staff-directory-title">
       <h2 className="panel-title" id="staff-directory-title">{tr("Receptionists")}{selectedLodge ? ` · ${selectedLodge.name}` : ''}</h2>
-      {staffMessage && <p className="form-success" role="status">{staffMessage}</p>}
+      {staffMessage && <p className="form-success" role="status">{tr(staffMessage)}</p>}
       {staffError && !staffAction && <p className="form-error" role="alert">{uiError(staffError)}</p>}
       {staffQuery.error ? <div className="staff-directory-error"><p className="form-error" role="alert">{uiError(getSupabaseError(staffQuery.error))}</p><button className="secondary" type="button" onClick={() => void staffQuery.refetch()}>{tr("Retry")}</button></div>
         : staffQuery.isPending
@@ -600,5 +619,6 @@ export function OwnerStaffPage() {
               </div>
             </>}
     </section>
+    {otherLodges.length>0&&<section className="panel"><h2>{tr("Other lodges")}</h2>{otherLodges.map((l,i)=><div key={l.id} className="other-staff-lodge"><div className="section-heading"><h3>{l.name}</h3><button className="secondary" disabled={busy} onClick={()=>{setChosenLodge(l.id);setCreating(false);setCreatedAccount(null);setStaffAction(null);setStaffError(null);setStaffMessage(null);setError(null);setStaffReason('');requestId.current=crypto.randomUUID();window.scrollTo({top:0,behavior:'smooth'})}}>{tr("Manage staff")}</button></div>{otherStaff[i].error?<p className="form-error">{uiError(getSupabaseError(otherStaff[i].error))}</p>:otherStaff[i].isPending?<SkeletonCard lines={2}/>:!otherStaff[i].data?.length?<EmptyState title={tr("No receptionists yet")}/>:<div className="table-wrap"><table><thead><tr><th>{tr("Full name")}</th><th>{tr("Login ID")}</th><th>{tr("Status")}</th></tr></thead><tbody>{otherStaff[i].data?.map(staff=><tr key={staff.id}><td>{staff.full_name}</td><td><code>{staff.login_id}</code></td><td><StatusPill value={staff.active?'ACTIVE':'SUSPENDED'}/></td></tr>)}</tbody></table></div>}</div>)}</section>}
   </div>
 }

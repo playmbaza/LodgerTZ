@@ -34,7 +34,7 @@ const ShiftPage = lazy(() => import('./reception/ReservationsAndShift').then((mo
 
 const roleLinks: Record<Role, { label: string; to: string; icon: typeof LayoutDashboard }[]> = {
   RECEPTIONIST: [
-    ['Dashboard', '/reception/dashboard', LayoutDashboard], ['Guest requests', '/reception/guest-requests', ClipboardCheck], ['Rooms', '/reception/rooms', BedDouble],
+    ['Dashboard', '/reception/dashboard', LayoutDashboard], ['Guest requests', '/reception/guest-requests', ClipboardCheck], ['Guest QR', '/reception/guest-qr', ReceiptText], ['Rooms', '/reception/rooms', BedDouble],
     ['Guests', '/reception/ledger', Users], ['Reservations', '/reception/reservations', ClipboardCheck],
     ['Payments', '/reception/payments', WalletCards], ['Receipts', '/reception/receipts', ReceiptText], ['Shift', '/reception/shift', DollarSign]
   ].map(([label, to, icon]) => ({ label: String(label), to: String(to), icon: icon as typeof LayoutDashboard })),
@@ -196,7 +196,7 @@ function ProtectedLayout({ allowed }: { allowed: Role[] }) {
   const location = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
   const [dark, setDark] = useState(localStorage.getItem('ll-theme') === 'dark')
-  const live = useLodgeLiveSync(lodgeId,Boolean(authReady && role && accountStatus==='ACTIVE'))
+  const live = useLodgeLiveSync(lodgeId,Boolean(authReady && role && accountStatus==='ACTIVE'),role==='LODGE_OWNER')
   const setProfile = useAppStore(state => state.setAuthenticatedProfile)
   const [switching, setSwitching] = useState(false)
   const identity = useQuery({
@@ -205,7 +205,7 @@ function ProtectedLayout({ allowed }: { allowed: Role[] }) {
   })
   const lodgeOptions = useQuery({
     queryKey: ['portal-lodges', role, lodgeId], enabled: Boolean(supabase && role && lodgeId),
-    queryFn: async () => { const {data,error}=await supabase!.from('lodges').select('id,name').order('name'); if(error)throw error; return data }
+    queryFn: async () => { const {data,error}=await supabase!.from('lodges').select('id,name').eq('status','ACTIVE').order('name'); if(error)throw error; return data }
   })
   const switchLodge = async (id: string) => {
     if (!supabase || role !== 'LODGE_OWNER' || switching || !id || id === lodgeId) return
@@ -398,6 +398,7 @@ function PortalPage() {
     return <OwnerWorkspace key={location.pathname + lodgeId} lodgeId={lodgeId} page={location.pathname.split('/').pop() ?? 'dashboard'} />
   }
   switch (location.pathname) {
+    case '/reception/guest-qr': return <GuestQRPanel lodgeId={lodgeId} />
     case '/reception/guest-requests': return <GuestInbox lodgeId={lodgeId} />
     case '/reception/dashboard': return <ReceptionDashboard lodgeId={lodgeId} />
     case '/reception/rooms': return <ReceptionRoomsPage lodgeId={lodgeId} />

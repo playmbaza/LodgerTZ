@@ -10,7 +10,7 @@ export function operationalPollInterval(key:readonly unknown[]):number|false {
   const name=String(key[0]??'')
   return !isOperationalQuery(key)?false:['guest-inbox','guest-stay-status','guest-catalog'].includes(name)?5000:15000
 }
-export function useLodgeLiveSync(lodgeId:string|null|undefined,ready:boolean) {
+export function useLodgeLiveSync(lodgeId:string|null|undefined,ready:boolean,allOwnerLodges=false) {
   const queryClient=useQueryClient()
   const [online,setOnline]=useState(typeof navigator==='undefined'||navigator.onLine)
   const [connected,setConnected]=useState(false)
@@ -29,10 +29,10 @@ export function useLodgeLiveSync(lodgeId:string|null|undefined,ready:boolean) {
       clearTimeout(timer)
       timer=setTimeout(()=>void queryClient.invalidateQueries({predicate:q=>isOperationalQuery(q.queryKey),refetchType:'active'}),250)
     }
-    const channel=supabase.channel('lodge-sync:'+lodgeId)
-      .on('postgres_changes',{event:'UPDATE',schema:'public',table:'lodge_sync_versions',filter:'lodge_id=eq.'+lodgeId},refresh)
+    const channel=supabase.channel('lodge-sync:'+(allOwnerLodges?'owner-all':lodgeId))
+      .on('postgres_changes',{event:'UPDATE',schema:'public',table:'lodge_sync_versions',...(allOwnerLodges?{}:{filter:'lodge_id=eq.'+lodgeId})},refresh)
       .subscribe(status=>{if(active){setConnected(status==='SUBSCRIBED');if(status==='SUBSCRIBED')refresh()}})
     return()=>{active=false;clearTimeout(timer);void supabase!.removeChannel(channel)}
-  },[lodgeId,ready,queryClient])
+  },[lodgeId,ready,queryClient,allOwnerLodges])
   return {online,connected}
 }

@@ -167,6 +167,13 @@ export interface Database {
     }
     Views: Record<string, never>
     Functions: {
+      owner_update_my_profile: { Args: { p_name: string; p_phone: string | null }; Returns: undefined }
+      owner_period_report: { Args: { p_lodge: string | null; p_from: string; p_to: string }; Returns: Json }
+      owner_update_lodge_details: { Args: { p_lodge: string; p_name: string; p_owner_name: string; p_phone: string | null; p_street: string | null }; Returns: undefined }
+      owner_archive_lodge: { Args: { p_lodge: string }; Returns: undefined }
+      owner_stay_ledger_v3: { Args: { p_lodge: string; p_archived: boolean; p_limit: number }; Returns: { stay_id: string; room: string; guest_name: string; guest_reference: string | null; check_in: string; check_out: string | null; booked: number; paid: number; report_count: number; latest_report: string | null }[] }
+      owner_set_stay_archived: { Args: { p_lodge: string; p_stay: string; p_archived: boolean }; Returns: undefined }
+      owner_report_guest: { Args: { p_lodge: string; p_stay: string; p_reason: string; p_request: string }; Returns: undefined }
       guest_access_settings: { Args: { p_lodge: string }; Returns: Json }
       set_guest_payment_instructions: { Args: { p_lodge: string; p_instructions: string }; Returns: undefined }
       set_guest_access: { Args: { p_lodge: string; p_enabled: boolean }; Returns: undefined }
