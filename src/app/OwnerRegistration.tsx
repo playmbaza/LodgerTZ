@@ -162,23 +162,9 @@ export function OwnerOnboardingPage() {
   const [location, setLocation] = useState({ region: '', district: '', council: '', ward: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const locations = useQuery({
-    queryKey: ['owner-setup-geography'],
-    queryFn: async () => {
-      if (!supabase) throw new Error('Supabase is not configured.')
-      const rows: { id: string; parent_id: string | null; level: string; name: string }[] = []
-      for (let offset = 0; ; offset += 500) {
-        const { data, error } = await supabase.from('geographic_jurisdictions').select('id,parent_id,level,name').eq('active', true).order('id').range(offset, offset + 499)
-        if (error) throw error
-        rows.push(...data)
-        if (data.length < 500) break
-      }
-      return rows.sort((a, b) => a.name.localeCompare(b.name))
-    }
-  })
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!supabase || busy) return
+    if (!supabase || busy || !location.ward) return
     const form = new FormData(event.currentTarget)
     setBusy(true); setError('')
     try {
@@ -198,15 +184,14 @@ export function OwnerOnboardingPage() {
   }
   const signOut = async () => { if (supabase) await supabase.auth.signOut(); queryClient.clear(); logout(); navigate('/login') }
   return <AuthLayout title="Set up your lodge" footer={<button className="link-button" onClick={() => void signOut()}>Sign out</button>}>
-    {locations.error && <p className="form-error" role="alert">{getSupabaseError(locations.error)}</p>}
     <form className="auth-form" onSubmit={submit}>
       <TextField label="Lodge name" name="lodgeName" required minLength={2} maxLength={200} />
       <TextField label="Owner name" name="ownerName" required minLength={2} maxLength={120} />
       <TextField label="Contact phone" name="phone" type="tel" required minLength={5} maxLength={32} placeholder="+255…" />
-      {locations.isPending ? <SkeletonCard lines={3} /> : <JurisdictionFields rows={locations.data ?? []} value={location} onChange={setLocation} />}
+      <JurisdictionFields value={location} onChange={setLocation} />
       <TextField label="Street / address (optional)" name="street" maxLength={200} />
       {error && <p className="form-error" role="alert">{error}</p>}
-      <SubmitButton busy={busy} disabled={!location.ward || Boolean(locations.error)} idle="Open my lodge" pending="Setting up…" />
+      <SubmitButton busy={busy} disabled={!supabase || !location.ward} idle="Open my lodge" pending="Setting up…" />
     </form>
   </AuthLayout>
 }

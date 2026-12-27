@@ -78,6 +78,14 @@ test('new owner registers and signs in immediately without an email confirmation
     'test-signature',
   ].join('.')
   const calls: string[] = []
+  const region = '10000000-0000-4000-8000-000000000011'
+  const district = '10000000-0000-4000-8000-000000000012'
+  const council = '10000000-0000-4000-8000-000000000013'
+  const ward = '10000000-0000-4000-8000-000000000014'
+  const lodge = '10000000-0000-4000-8000-000000000015'
+  const locationRequests: string[] = []
+  let lodgeCreated = false
+  let regionFailed = false
   await page.route('https://guest-test.supabase.co/**', async route => {
     const path = new URL(route.request().url()).pathname
     if (path === '/functions/v1/register-owner') {
@@ -94,8 +102,41 @@ test('new owner registers and signs in immediately without an email confirmation
       return route.fulfill({ status: 400, json: { message: 'Email confirmation required' } })
     }
     if (path === '/auth/v1/user') return route.fulfill({ json: user })
-    if (path === '/rest/v1/profiles') return route.fulfill({ json: { role: 'LODGE_OWNER', lodge_id: null, account_status: 'PENDING_APPROVAL' } })
-    if (path === '/rest/v1/geographic_jurisdictions') return route.fulfill({ json: [] })
+    if (path === '/rest/v1/profiles') return route.fulfill({ json: { role: 'LODGE_OWNER', lodge_id: lodgeCreated ? lodge : null, account_status: lodgeCreated ? 'ACTIVE' : 'PENDING_APPROVAL' } })
+    if (path === '/rest/v1/geographic_jurisdictions') throw new Error('Onboarding must not download the complete location table.')
+    if (path === '/rest/v1/rpc/guest_location_options') {
+      const { p_level, p_parent } = route.request().postDataJSON()
+      locationRequests.push(p_level)
+      if (p_level === 'REGION') {
+        expect(p_parent).toBeNull()
+        if (!regionFailed) {
+          regionFailed = true
+          return route.fulfill({ status: 503, json: { message: 'Temporary network error' } })
+        }
+        return route.fulfill({ json: [{ id: region, name: 'Test Region' }] })
+      }
+      if (p_level === 'DISTRICT') {
+        expect(p_parent).toBe(region)
+        return route.fulfill({ json: [{ id: district, name: 'Test District' }] })
+      }
+      if (p_level === 'COUNCIL') {
+        expect(p_parent).toBe(district)
+        return route.fulfill({ json: [{ id: council, name: 'Test Council' }] })
+      }
+      if (p_level === 'WARD') {
+        expect(p_parent).toBe(council)
+        return route.fulfill({ json: [{ id: ward, name: 'Test Ward' }] })
+      }
+      throw new Error('Unexpected location level: ' + p_level)
+    }
+    if (path === '/rest/v1/rpc/owner_setup_lodge') {
+      expect(route.request().postDataJSON()).toEqual({
+        p_name: 'Test Lodge', p_owner_name: 'Test Owner', p_phone: '0700000000',
+        p_ward: ward, p_street: null
+      })
+      lodgeCreated = true
+      return route.fulfill({ json: lodge })
+    }
     return route.fulfill({ json: [] })
   })
   await page.goto('/register')
@@ -107,6 +148,27 @@ test('new owner registers and signs in immediately without an email confirmation
   await expect(page.getByRole('heading', { name: 'Set up your lodge' })).toBeVisible()
   expect(calls).toEqual(['register', 'sign-in'])
   await expect(page.getByText(/check your email for a confirmation link/i)).toHaveCount(0)
+  await page.getByLabel('Lodge name').fill('Test Lodge')
+  await page.getByLabel('Owner name').fill('Test Owner')
+  await page.getByLabel('Contact phone').fill('0700000000')
+  await expect(page.getByLabel('Region', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('District', { exact: true })).toBeDisabled()
+  await expect(page.getByLabel('Council', { exact: true })).toBeDisabled()
+  await expect(page.getByLabel('Ward', { exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Open my lodge' })).toBeDisabled()
+  await expect(page.getByText('Could not load region.')).toBeVisible()
+  expect(locationRequests).toEqual(['REGION'])
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.getByLabel('Lodge name')).toHaveValue('Test Lodge')
+  await page.getByLabel('Region', { exact: true }).selectOption(region)
+  await page.getByLabel('District', { exact: true }).selectOption(district)
+  await page.getByLabel('Council', { exact: true }).selectOption(council)
+  await page.getByLabel('Ward', { exact: true }).selectOption(ward)
+  expect(locationRequests).toEqual(['REGION', 'REGION', 'DISTRICT', 'COUNCIL', 'WARD'])
+  await expect(page.getByRole('button', { name: 'Open my lodge' })).toBeEnabled()
+  await page.getByRole('button', { name: 'Open my lodge' }).click()
+  await expect(page).toHaveURL(/\/owner\/dashboard/)
+  expect(lodgeCreated).toBe(true)
 })
 
 test('homepage is guest-first and staff login is separate', async ({ page }) => {
