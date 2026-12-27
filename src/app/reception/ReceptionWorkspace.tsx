@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BedDouble, Trash2, UserPlus, ReceiptText, WalletCards, DollarSign, ClipboardCheck, Printer } from 'lucide-react'
 import { Drawer } from '../../components/Drawer'
 import { TextField, SelectField, SubmitButton } from '../../components/FormField'
+import { CompanionFields } from '../../components/CompanionFields'
+import { cleanCompanion, companionError } from '../../lib/companion'
 import { Kpi } from '../../components/Kpi'
 import { StatusPill } from '../../components/StatusPill'
 import { EmptyState } from '../../components/EmptyState'
@@ -42,13 +44,14 @@ type GuestCard = {
   full_name: string; phone: string; id_type: string; id_number: string
   citizenship_iso: string; residence_iso: string
   region: string; district: string; council: string; ward: string
-  email: string; guardian_contact: string; relationship: string
+  email: string; guardian_contact: string; relationship: string; gender?: string; foreigner?: boolean; purpose?: string
 }
 
 function emptyGuest(isPrimary: boolean): GuestCard {
   return {
     full_name: '', phone: '', id_type: 'NIDA', id_number: '',
-    citizenship_iso: '', residence_iso: '',
+    citizenship_iso: isPrimary ? 'TZ' : '', residence_iso: isPrimary ? 'TZ' : '',
+    gender: '', foreigner: false, purpose: '',
     region: '', district: '', council: '', ward: '',
     email: '', guardian_contact: '', relationship: isPrimary ? '' : ''
   }
@@ -320,32 +323,28 @@ export function MultiGuestCheckInDrawer({ room, onClose, onComplete }: {
       setError('Nights must be between 1 and 365.')
       return
     }
-    // Normalise phones and validate required fields.
-    const payload: GuestCard[] = guests.map((g) => ({
-      ...g,
-      full_name: g.full_name.trim(),
-      id_number: g.id_number.trim(),
-      phone: normalizePhone(g.phone),
-      guardian_contact: g.guardian_contact.trim() ? normalizePhone(g.guardian_contact) : '',
-      email: g.email.trim(),
-      relationship: g.relationship.trim()
-    }))
-    for (let i = 0; i < payload.length; i++) {
-      const g = payload[i]
-      if (!g.full_name || !g.id_number) {
-        setError(`Guest ${i + 1} is missing a full name or ID number.`)
-        return
-      }
-      const contact = g.phone || g.guardian_contact
-      if (!contact || !/^\+[1-9][0-9]{6,14}$/.test(contact)) {
-        setError(`Guest ${i + 1} needs a valid mobile number with country code, or a guardian contact.`)
-        return
-      }
-      if (!g.citizenship_iso || !g.residence_iso) {
-        setError(`Guest ${i + 1} needs citizenship and country of residence.`)
-        return
-      }
+    const primary = guests[0]
+    const guest = {
+      ...primary,
+      full_name: primary.full_name.trim(),
+      id_number: primary.id_number.trim(),
+      citizenship_iso: primary.foreigner ? primary.citizenship_iso : 'TZ',
+      id_type: primary.foreigner ? 'Passport' : primary.id_type,
+      phone: normalizePhone(primary.phone),
+      email: primary.email.trim(),
+      purpose: primary.foreigner ? primary.purpose?.trim() ?? '' : ''
     }
+    if (!guest.full_name || !guest.id_number) { setError('Guest name and ID number are required.'); return }
+    if (!/^\+[1-9]\d{6,14}$/.test(guest.phone)) { setError('Enter a valid mobile number with country code.'); return }
+    if (!guest.citizenship_iso || !guest.residence_iso || (guest.foreigner && !guest.purpose)) {
+      setError('Select the required countries and visit purpose.'); return
+    }
+    const companions = guests.slice(1).map(g => cleanCompanion({ ...g, gender: g.gender ?? '' }))
+    for (const companion of companions) {
+      const issue = companionError(companion)
+      if (issue) { setError(issue); return }
+    }
+    const payload = [guest, ...companions.map(g => ({ ...g, simple_companion: true }))]
     if (!Number.isSafeInteger(amount) || amount < 0) { setError('Enter a valid whole-TZS amount.'); return }
     if (amount > 0 && !method) { setError('Choose a payment method.'); return }
 
@@ -376,7 +375,7 @@ export function MultiGuestCheckInDrawer({ room, onClose, onComplete }: {
   return (
     <Drawer
       eyebrow={`Room ${room.number} · ${room.room_type} · ${formatTZS(Number(room.rate) * 100)}/night`}
-      title="Multi-guest check-in"
+      title="Check in"
       onClose={onClose}
       footer={<>
         <button type="button" className="secondary" onClick={onClose}>Cancel</button>
@@ -398,41 +397,40 @@ export function MultiGuestCheckInDrawer({ room, onClose, onComplete }: {
             <legend>{idx === 0 ? 'Primary guest' : `Accompanying guest ${idx}`}</legend>
             {idx > 0 && <button type="button" className="icon-button ghost" aria-label="Remove guest" onClick={() => removeGuest(idx)}><Trash2 size={16} /></button>}
             <div className="form-grid">
-              <TextField label="Full name" required value={g.full_name} onChange={(e) => update(idx, { full_name: e.target.value })} />
-              <TextField type="tel" label="Mobile number" required placeholder="+255 700 000 000" value={g.phone} onChange={(e) => update(idx, { phone: e.target.value })} />
-              <SelectField label="ID type" options={[...ID_TYPES]} value={g.id_type} onChange={(e) => update(idx, { id_type: e.target.value })} />
-              <TextField label="ID number" required value={g.id_number} onChange={(e) => update(idx, { id_number: e.target.value })} />
-              <div className="field">
-                <label>Citizenship</label>
-                <select value={g.citizenship_iso} required onChange={(e) => update(idx, { citizenship_iso: e.target.value })}>
-                  <option value="" disabled>Select country</option>
-                  {countryCodeOptions.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
-                </select>
-              </div>
-              <div className="field">
-                <label>Country of residence</label>
-                <select value={g.residence_iso} required onChange={(e) => update(idx, { residence_iso: e.target.value, region: '', district: '', council: '', ward: '' })}>
-                  <option value="" disabled>Select country</option>
-                  {countryCodeOptions.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
-                </select>
-              </div>
-              {g.residence_iso === 'TZ' && <>
-                <TextField label="Region" required value={g.region} onChange={(e) => update(idx, { region: e.target.value })} />
-                <TextField label="District" required value={g.district} onChange={(e) => update(idx, { district: e.target.value })} />
-                <TextField label="Council" required value={g.council} onChange={(e) => update(idx, { council: e.target.value })} />
-                <TextField label="Ward" value={g.ward} onChange={(e) => update(idx, { ward: e.target.value })} />
+              {idx > 0 ? <CompanionFields value={{ ...g, gender: g.gender ?? '' }} onChange={v => update(idx,v)}/> : <>
+                <TextField label="Full name" required maxLength={200} value={g.full_name} onChange={e => update(idx,{full_name:e.target.value})}/>
+                <TextField type="tel" label="Mobile number" required maxLength={25} placeholder="+255…" value={g.phone} onChange={e => update(idx,{phone:e.target.value})}/>
+                <label className="guest-toggle"><input type="checkbox" checked={Boolean(g.foreigner)} onChange={e => {
+                  const foreigner=e.target.checked
+                  update(idx,{foreigner,citizenship_iso:foreigner?'':'TZ',residence_iso:foreigner?'':'TZ',id_type:foreigner?'Passport':'NIDA',id_number:'',purpose:'',region:'',district:'',council:'',ward:''})
+                }}/>Foreigner (non-Tanzanian)</label>
+                {g.foreigner ? <>
+                  <label>Country of origin<select value={g.citizenship_iso} required onChange={e=>update(idx,{citizenship_iso:e.target.value,residence_iso:e.target.value,region:'',district:'',council:'',ward:''})}>
+                    <option value="" disabled>Select country</option>{countryCodeOptions.filter(o=>o.code!=='TZ').map(o=><option key={o.code} value={o.code}>{o.name}</option>)}
+                  </select></label>
+                  <TextField label="Passport number" required maxLength={100} value={g.id_number} onChange={e=>update(idx,{id_number:e.target.value})}/>
+                  <TextField label="Purpose of visit" required maxLength={200} value={g.purpose??''} onChange={e=>update(idx,{purpose:e.target.value})}/>
+                </>:<>
+                  <SelectField label="ID type" options={[...ID_TYPES]} value={g.id_type} onChange={e=>update(idx,{id_type:e.target.value})}/>
+                  <TextField label="ID number" required maxLength={100} value={g.id_number} onChange={e=>update(idx,{id_number:e.target.value})}/>
+                </>}
+                <label>Country of residence<select value={g.residence_iso} required onChange={e=>update(idx,{residence_iso:e.target.value,region:'',district:'',council:'',ward:''})}>
+                  <option value="" disabled>Select country</option>{countryCodeOptions.map(o=><option key={o.code} value={o.code}>{o.name}</option>)}
+                </select></label>
+                {g.residence_iso==='TZ'&&<>
+                  <TextField label="Region" required value={g.region} onChange={e=>update(idx,{region:e.target.value})}/>
+                  <TextField label="District" required value={g.district} onChange={e=>update(idx,{district:e.target.value})}/>
+                  <TextField label="Council" required value={g.council} onChange={e=>update(idx,{council:e.target.value})}/>
+                  <TextField label="Ward" value={g.ward} onChange={e=>update(idx,{ward:e.target.value})}/>
+                </>}
+                <TextField type="email" label="Email (optional)" value={g.email} onChange={e=>update(idx,{email:e.target.value})}/>
               </>}
-              <TextField type="email" label="Email (optional)" value={g.email} onChange={(e) => update(idx, { email: e.target.value })} />
-              {idx === 0
-                ? <TextField label="Purpose of visit (optional)" value={g.relationship} onChange={(e) => update(idx, { relationship: e.target.value })} placeholder="" />
-                : <TextField label="Relationship to primary" value={g.relationship} onChange={(e) => update(idx, { relationship: e.target.value })} placeholder="e.g. Spouse, Child" />}
-              <TextField type="tel" label="Guardian contact (if no phone)" value={g.guardian_contact} onChange={(e) => update(idx, { guardian_contact: e.target.value })} placeholder="+255 …" />
             </div>
           </fieldset>
         ))}
 
         <button type="button" className="secondary add-guest" onClick={addGuest} disabled={remaining <= 0}>
-          <UserPlus size={16} /><span>Add guest</span>
+          <UserPlus size={16} /><span>Add accompanying guest</span>
         </button>
         <div className="drawer-total">
           <span>Guests: {guests.length} / {capacity} · Booked value</span>
@@ -448,7 +446,7 @@ export function MultiGuestCheckInDrawer({ room, onClose, onComplete }: {
 
 type StayGuest = {
   stay_guest_id: string; guest_id: string; full_name: string; phone: string | null
-  email: string | null; citizenship: string | null; id_type: string; id_number: string
+  email: string | null; citizenship: string | null; gender?: string | null; id_type: string | null; id_number: string | null
   is_primary: boolean; relationship: string | null; checked_in_at: string; checked_out_at: string | null
 }
 
@@ -560,7 +558,7 @@ export function StayGuestsDrawer({ room, stayId, onClose, onComplete }: {
           {(guestsQuery.data ?? []).map((g) => (
             <li key={g.stay_guest_id} className={g.checked_out_at ? 'is-closed' : ''}>
               <div><b>{g.full_name}</b>{g.is_primary && <span className="status-pill" data-tone="positive">Primary</span>}{g.checked_out_at && <span className="status-pill" data-tone="neutral">Checked out</span>}
-                <small>{g.citizenship} · {g.id_type} {g.id_number}{g.relationship ? ` · ${g.relationship}` : ''}</small>
+                <small>{[g.citizenship,g.gender,g.id_type&&g.id_number?`${g.id_type} ${g.id_number}`:null,g.relationship].filter(Boolean).join(' · ')}</small>
                 <small>{g.phone ?? 'No phone'}{g.email ? ` · ${g.email}` : ''}</small>
                 <small>In {new Date(g.checked_in_at).toLocaleString()}{g.checked_out_at ? ` → out ${new Date(g.checked_out_at).toLocaleString()}` : ''}</small>
               </div>
@@ -597,7 +595,7 @@ export function StayGuestsDrawer({ room, stayId, onClose, onComplete }: {
 
 type GuestRow = {
   id: string; full_name: string; phone: string | null; citizenship: string | null
-  residence_country: string | null; id_type: string; id_number: string
+  residence_country: string | null; id_type: string | null; id_number: string | null
   stay_id: string | null; room_number: string | null; is_primary: boolean
   is_active: boolean; created_at: string
 }
@@ -647,7 +645,7 @@ export function GuestRegisterPage({ lodgeId }: { lodgeId: string }) {
             <tbody>
               {(guestsQuery.data ?? []).map((g) => (
                 <tr key={g.id + g.created_at}>
-                  <td><b>{g.full_name}</b><small>{g.id_type} {g.id_number}</small></td>
+                  <td><b>{g.full_name}</b><small>{g.id_type&&g.id_number?`${g.id_type} ${g.id_number}`:'Accompanying guest'}</small></td>
                   <td>{g.phone ?? '—'}</td>
                   <td>{g.citizenship ?? '—'}</td>
                   <td>{g.room_number ?? '—'}</td>

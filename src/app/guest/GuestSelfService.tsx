@@ -7,27 +7,23 @@ import { countryCodeOptions } from '../../lib/countries'
 import { formatTZS } from '../../lib/money'
 import { TextField, SubmitButton } from '../../components/FormField'
 import { SkeletonCard } from '../../components/Skeleton'
+import { CompanionFields } from '../../components/CompanionFields'
+import { emptyCompanion, cleanCompanion, companionError, normalizeGuestPhone, type Companion } from '../../lib/companion'
 
-type Room = { id: string; number: string; type: string; rate: number }
+type Room = { id: string; number: string; type: string; rate: number; max_occupancy: number; additional_guest_charge: number }
 type Catalog = { name: string; enabled: boolean; rooms: Room[] }
-type Details = { full_name: string; phone: string; id_type: string; id_number: string; citizenship_iso: string; residence_iso: string; region: string; district: string; council: string; ward: string; email: string; purpose: string }
+type Details = { foreigner: boolean; companion?: Companion; full_name: string; phone: string; id_type: string; id_number: string; citizenship_iso: string; residence_iso: string; region: string; district: string; council: string; ward: string; email: string; purpose: string }
 type Receipt = { code: string; date: string; amount: number; method: string; guest: string; room: string; paid: number; balance: number }
 type StayStatus = { status: 'PENDING'|'APPROVED'|'DECLINED'|'EXPIRED'|'CHECKED_OUT'; room?: string; nights: number; booked: number; paid: number; balance: number; checkout_requested: boolean; payment_pending: boolean; receipts: Receipt[]; payment_instructions?: string|null }
 const methods = ['Cash','M-Pesa','Mixx by Yas','Airtel Money','HaloPesa','Bank transfer','Card']
 const money = (v: number) => formatTZS(Number(v)*100)
-function normalizePhone(value: string) {
-  const p = value.replace(/[\s()-]/g,'')
-  if (/^0[67]\d{8}$/.test(p)) return '+255'+p.slice(1)
-  if (/^255[67]\d{8}$/.test(p)) return '+'+p
-  return p
-}
 function useLocations(level: string, parent: string | null, enabled: boolean) {
   return useQuery({ queryKey: ['guest-locations',level,parent], enabled: Boolean(enabled && supabase), retry: false, queryFn: async () => {
     const {data,error}=await supabase!.rpc('guest_location_options',{p_parent:parent,p_level:level}); if(error) throw error; return data
   } })
 }
-function CountrySelect({ name, label, value, onChange }: {name: string;label: string;value?: string;onChange?: (v:string)=>void}) {
-  return <label className="guest-field">{label}<select name={name} value={value} onChange={e=>onChange?.(e.target.value)} defaultValue={value===undefined?'':undefined} required><option value="">Select country</option>{countryCodeOptions.map(c=><option key={c.code} value={c.code}>{c.name}</option>)}</select></label>
+function CountrySelect({ name, label, value, onChange, excludeTZ = false }: {name: string;label: string;value?: string;onChange?: (v:string)=>void;excludeTZ?: boolean}) {
+  return <label className="guest-field">{label}<select name={name} value={value} onChange={e=>onChange?.(e.target.value)} defaultValue={value===undefined?'':undefined} required><option value="">Select country</option>{countryCodeOptions.filter(c=>!excludeTZ||c.code!=='TZ').map(c=><option key={c.code} value={c.code}>{c.name}</option>)}</select></label>
 }
 function LocationSelect({label,rows,value,onChange,disabled,optional}: {label:string;rows:{id:string;name:string}[];value:string;onChange:(v:string)=>void;disabled?:boolean;optional?:boolean}) {
   return <label className="guest-field">{label}<select value={value} onChange={e=>onChange(e.target.value)} disabled={disabled} required={!optional}><option value="">{optional?'Not specified':'Select '+label.toLowerCase()}</option>{rows.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
@@ -71,14 +67,16 @@ export function GuestSelfService({ lodgeIdOverride, initialCode, onReturnHome }:
     const {data,error}=await supabase!.rpc('guest_stay_status',{p_lodge:lodgeId,p_code:code});if(error)throw error;return data as StayStatus
   }})
   const lodge=catalog.data?.name??'Lodge guest service'
+  const eligibleRooms = (catalog.data?.rooms ?? []).filter(room => !details?.companion || room.max_occupancy >= 2)
+  const nightlyRate = (room: Room) => room.rate + (details?.companion ? room.additional_guest_charge : 0)
   function choose(next: typeof mode){setError('');setCopied(false);setMode(next)}
   function goHome(){if(onReturnHome)onReturnHome();else navigate('/')}
   async function requestCheckin(){
-    const room=catalog.data?.rooms.find(r=>r.id===selected)
+    const room=eligibleRooms.find(r=>r.id===selected)
     if(!supabase||!details||!room||busy)return
     setBusy(true);setError('')
     try {
-      const {error}=await supabase.rpc('guest_submit_checkin',{p_lodge:lodgeId,p_code:codeRef.current,p_room:room.id,p_nights:nights,p_rate:room.rate,p_details:details})
+      const {error}=await supabase.rpc('guest_submit_checkin',{p_lodge:lodgeId,p_code:codeRef.current,p_room:room.id,p_nights:nights,p_rate:room.rate,p_details:{...details, ...(details.companion ? {companion_rate:room.additional_guest_charge}: {})}})
       if(error)throw error
       setCode(codeRef.current);setDetails(null);choose('stay')
     }catch(e){setError(getSupabaseError(e));void catalog.refetch()}finally{setBusy(false)}
@@ -97,15 +95,15 @@ export function GuestSelfService({ lodgeIdOverride, initialCode, onReturnHome }:
       {!supabase&&<p className="form-error" role="alert">Guest services are not configured. Please visit reception.</p>}
       {catalog.error&&<p className="form-error" role="alert">{getSupabaseError(catalog.error)}</p>}
       {mode==='details'&&!catalog.data?.enabled&&<div className="guest-notice">Check-in is currently unavailable. Please contact reception or <Link to="/guest/check-in">scan another QR code</Link>.</div>}
-      {(mode==='rooms'||(mode==='details'&&catalog.data?.enabled))&&<div hidden={mode==='rooms'}><GuestDetailsForm initial={details} onNext={(d)=>{setDetails(d);choose('rooms')}}/></div>}
+      {(mode==='rooms'||(mode==='details'&&catalog.data?.enabled))&&<div hidden={mode==='rooms'}><GuestDetailsForm initial={details} onNext={(d)=>{setDetails(d);setSelected('');choose('rooms')}}/></div>}
       {mode==='rooms'&&<>
         <label className="guest-field">Nights<input type="number" min={1} max={365} step={1} value={nights} onChange={e=>{const n=Number(e.target.value);if(Number.isInteger(n)&&n>=1&&n<=365){setNights(n);setSelected('')}}}/></label>
-        {catalog.isPending?<SkeletonCard lines={3}/>:catalog.data?.rooms.length===0?<div className="guest-notice">No suitable rooms available. Please contact reception or change your stay duration.</div>:<div className="guest-room-list">
-          {catalog.data?.rooms.map(room=><button type="button" key={room.id} className={'guest-room '+(selected===room.id?'selected':'')} onClick={()=>setSelected(room.id)} aria-pressed={selected===room.id}><BedDouble size={22}/><span><strong>Room {room.number}</strong><small>{room.type}</small></span><span className="room-price">{money(room.rate)}<small>per night</small></span></button>)}
+        {catalog.isPending?<SkeletonCard lines={3}/>:eligibleRooms.length===0?<div className="guest-notice">No suitable rooms available. Change your stay details or contact reception.</div>:<div className="guest-room-list">
+          {eligibleRooms.map(room=><button type="button" key={room.id} className={'guest-room '+(selected===room.id?'selected':'')} onClick={()=>setSelected(room.id)} aria-pressed={selected===room.id}><BedDouble size={22}/><span><strong>Room {room.number}</strong><small>{room.type}</small></span><span className="room-price">{money(nightlyRate(room))}<small>per night{details?.companion ? ' · 2 guests' : ''}</small></span></button>)}
         </div>}
-        {selected&&catalog.data?.rooms.some(r=>r.id===selected)&&<div className="guest-total"><span>Estimated total · {nights} night{nights===1?'':'s'}</span><strong>{money(catalog.data.rooms.find(r=>r.id===selected)!.rate*nights)}</strong></div>}
+        {selected&&eligibleRooms.some(r=>r.id===selected)&&<div className="guest-total"><span>Estimated total · {details?.companion ? '2 guests · ' : ''}{nights} night{nights===1?'':'s'}</span><strong>{money(nightlyRate(eligibleRooms.find(r=>r.id===selected)!)*nights)}</strong></div>}
         <p className="guest-small">Room assignment requires reception approval.</p>
-        <button type="button" className="primary wide" disabled={!selected||busy||!catalog.data?.rooms.some(r=>r.id===selected)} onClick={()=>void requestCheckin()}>{busy?'Submitting…':'Complete check-in request'}</button>
+        <button type="button" className="primary wide" disabled={!selected||busy||!eligibleRooms.some(r=>r.id===selected)} onClick={()=>void requestCheckin()}>{busy?'Submitting…':'Complete check-in request'}</button>
       </>}
       {mode==='stay'&&<>{stay.isPending?<SkeletonCard lines={4}/>:stay.error?<><p className="form-error">{getSupabaseError(stay.error)}</p><button className="secondary wide" onClick={()=>{if(onReturnHome)onReturnHome();navigate('/guest/find-stay')}}>Enter another guest ID</button></>:stay.data&&<>
         <section className={'guest-status '+stay.data.status.toLowerCase()} role="status"><ClipboardCheck size={23}/><div><strong>{stay.data.status==='PENDING'?'Waiting for reception':stay.data.status==='APPROVED'?(stay.data.checkout_requested?'Checkout requested':'Check-in approved'):stay.data.status==='CHECKED_OUT'?'Checked out':stay.data.status==='EXPIRED'?'Request expired':'Request declined'}</strong><p>{stay.data.status==='PENDING'?'Show your ID to reception if needed.':stay.data.status==='DECLINED'||stay.data.status==='EXPIRED'?'Please speak to reception or start a new check-in.':stay.data.checkout_requested&&stay.data.status==='APPROVED'?'Reception will verify payment and confirm checkout.':stay.data.status==='CHECKED_OUT'?'Thank you for staying with us.':'Your room is confirmed.'}</p></div></section>
@@ -122,29 +120,43 @@ export function GuestSelfService({ lodgeIdOverride, initialCode, onReturnHome }:
 }
 
 function GuestDetailsForm({initial,onNext}:{initial:Details|null;onNext:(d:Details)=>void}) {
+  const [foreigner,setForeigner]=useState(initial?.foreigner??false)
+  const [origin,setOrigin]=useState(initial?.foreigner?initial.citizenship_iso:'')
   const [residence,setResidence]=useState(initial?.residence_iso??'TZ')
+  const [hasCompanion,setHasCompanion]=useState(Boolean(initial?.companion))
+  const [companion,setCompanion]=useState(initial?.companion??emptyCompanion())
   const [region,setRegion]=useState('');const [district,setDistrict]=useState('');const [council,setCouncil]=useState('');const [ward,setWard]=useState('')
   const [error,setError]=useState('')
   const tz=residence==='TZ'
   const regions=useLocations('REGION',null,tz);const districts=useLocations('DISTRICT',region||null,tz&&Boolean(region));const councils=useLocations('COUNCIL',district||null,tz&&Boolean(district));const wards=useLocations('WARD',council||null,tz&&Boolean(council))
   const name=(q:{data?:{id:string;name:string}[]},id:string)=>q.data?.find(v=>v.id===id)?.name??''
+  const changeResidence=(v:string)=>{setResidence(v);setRegion('');setDistrict('');setCouncil('');setWard('')}
   return <form className="guest-form" onSubmit={e=>{
-    e.preventDefault();const f=new FormData(e.currentTarget);const v=(key:string)=>String(f.get(key)??'').trim();const phone=normalizePhone(v('phone'))
+    e.preventDefault();setError('');const f=new FormData(e.currentTarget);const v=(key:string)=>String(f.get(key)??'').trim();const phone=normalizeGuestPhone(v('phone'))
     if(!/^\+[1-9]\d{6,14}$/.test(phone)){setError('Enter a valid mobile number with country code.');return}
     if(tz&&(!region||!district||!council)){setError('Select your region, district and council.');return}
-    onNext({full_name:v('full_name'),phone,id_type:v('id_type'),id_number:v('id_number'),citizenship_iso:v('citizenship_iso'),residence_iso:residence,region:tz?name(regions,region):'',district:tz?name(districts,district):'',council:tz?name(councils,council):'',ward:tz?name(wards,ward):'',email:v('email'),purpose:v('purpose')})
+    const accompanying=hasCompanion?cleanCompanion(companion):undefined
+    if(accompanying){const issue=companionError(accompanying);if(issue){setError(issue);return}}
+    onNext({foreigner,companion:accompanying,full_name:v('full_name'),phone,id_type:foreigner?'Passport':v('id_type'),id_number:v('id_number'),citizenship_iso:foreigner?origin:'TZ',residence_iso:residence,region:tz?name(regions,region):'',district:tz?name(districts,district):'',council:tz?name(councils,council):'',ward:tz?name(wards,ward):'',email:v('email'),purpose:v('purpose')})
   }}>
     <TextField label="Full name" name="full_name" required maxLength={200} defaultValue={initial?.full_name} autoComplete="name"/>
     <TextField label="Mobile number" name="phone" type="tel" required maxLength={25} placeholder="+255…" defaultValue={initial?.phone} autoComplete="tel"/>
-    <label className="guest-field">Identification type<select name="id_type" defaultValue={initial?.id_type??'NIDA'} required>{['NIDA','Passport','Voter ID','Driving License'].map(t=><option key={t}>{t}</option>)}</select></label>
-    <TextField label="ID number" name="id_number" required maxLength={100} defaultValue={initial?.id_number} autoComplete="off"/>
-    <CountrySelect name="citizenship_iso" label="Citizenship" value={undefined}/>
-    <CountrySelect name="residence_iso" label="Country of residence" value={residence} onChange={v=>{setResidence(v);setRegion('');setDistrict('');setCouncil('');setWard('')}}/>
+    <label className="guest-toggle"><input type="checkbox" checked={foreigner} onChange={e=>{setForeigner(e.target.checked);setOrigin('');changeResidence(e.target.checked?'':'TZ');setError('')}}/>Foreigner (non-Tanzanian)</label>
+    {foreigner?<div className="guest-conditional" key="foreign">
+      <CountrySelect name="citizenship_iso" label="Country of origin" value={origin} excludeTZ onChange={v=>{setOrigin(v);changeResidence(v)}}/>
+      <TextField label="Passport number" name="id_number" required maxLength={100} autoComplete="off" defaultValue={initial?.foreigner?initial.id_number:''}/>
+      <TextField label="Purpose of visit" name="purpose" required maxLength={200} defaultValue={initial?.foreigner?initial.purpose:''}/>
+    </div>:<div className="guest-conditional" key="local">
+      <label className="guest-field">Identification type<select name="id_type" defaultValue={initial&&!initial.foreigner?initial.id_type:'NIDA'} required>{['NIDA','Passport','Voter ID','Driving License'].map(t=><option key={t}>{t}</option>)}</select></label>
+      <TextField label="ID number" name="id_number" required maxLength={100} defaultValue={initial&&!initial.foreigner?initial.id_number:''} autoComplete="off"/>
+    </div>}
+    <CountrySelect name="residence_iso" label="Country of residence" value={residence} onChange={changeResidence}/>
     {tz&&<><LocationSelect label="Region" rows={regions.data??[]} value={region} onChange={v=>{setRegion(v);setDistrict('');setCouncil('');setWard('')}} disabled={regions.isPending}/><LocationSelect label="District" rows={districts.data??[]} value={district} onChange={v=>{setDistrict(v);setCouncil('');setWard('')}} disabled={!region||districts.isPending}/><LocationSelect label="Council" rows={councils.data??[]} value={council} onChange={v=>{setCouncil(v);setWard('')}} disabled={!district||councils.isPending}/><LocationSelect label="Ward" rows={wards.data??[]} value={ward} onChange={setWard} disabled={!council||wards.isPending} optional/></>}
-    {(regions.error||districts.error||councils.error||wards.error)&&<p className="form-error">Could not load locations. Please try again or speak to reception.</p>}
+    {tz&&(regions.error||districts.error||councils.error||wards.error)&&<p className="form-error">Could not load locations. Please try again or speak to reception.</p>}
     <TextField label="Email (optional)" name="email" type="email" maxLength={254} defaultValue={initial?.email} autoComplete="email"/>
-    <TextField label="Purpose of visit (optional)" name="purpose" maxLength={200} defaultValue={initial?.purpose}/>
-    <label className="guest-consent"><input type="checkbox" required/>I confirm my information is correct and may be used by the lodge to process my stay.</label>
+    <label className="guest-toggle"><input type="checkbox" checked={hasCompanion} onChange={e=>{setHasCompanion(e.target.checked);if(!e.target.checked)setCompanion(emptyCompanion());setError('')}}/>Staying with another person</label>
+    {hasCompanion&&<fieldset className="guest-conditional guest-companion"><legend>Accompanying guest</legend><CompanionFields value={companion} onChange={setCompanion}/></fieldset>}
+    <label className="guest-consent"><input type="checkbox" required/>I confirm the information is correct and may be used by the lodge to process our stay.</label>
     {error&&<p className="form-error" role="alert">{error}</p>}
     <SubmitButton busy={false} idle="Continue to rooms" pending="Loading…"/>
   </form>

@@ -183,3 +183,53 @@ test('homepage is guest-first and staff login is separate', async ({ page }) => 
   await page.getByRole('link', { name: 'Back to guest home' }).click()
   await expect(page).toHaveURL(/\/$/)
 })
+
+test('reception can check in a foreign visitor and optional companion', async ({ page }) => {
+  const lodge='10000000-0000-4000-8000-000000000001'
+  const room='20000000-0000-4000-8000-000000000001'
+  const user={id:'30000000-0000-4000-8000-000000000001',email:'staff@example.test',aud:'authenticated',role:'authenticated',app_metadata:{provider:'email'},user_metadata:{},created_at:'2026-12-26T00:00:00Z'}
+  const jwt=[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:user.id,role:'authenticated',exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'test-signature'].join('.')
+  let submitted=false
+  await page.route('https://guest-test.supabase.co/**',async route=>{
+    const path=new URL(route.request().url()).pathname
+    if(path==='/auth/v1/token')return route.fulfill({json:{access_token:jwt,token_type:'bearer',expires_in:3600,refresh_token:'test-refresh-token',user}})
+    if(path==='/auth/v1/user')return route.fulfill({json:user})
+    if(path==='/rest/v1/profiles')return route.fulfill({json:{role:'RECEPTIONIST',lodge_id:lodge,account_status:'ACTIVE'}})
+    if(path==='/rest/v1/rpc/get_reception_dashboard')return route.fulfill({json:{rooms:1,available:1,occupied:0,cleaning:0,maintenance:0,reserved:0,active_stays:0,current_guests:0,arrivals_today:0,departures_today:0,booked_revenue_today:0,payments_collected_today:0,outstanding_balances:0,shift:null}})
+    if(path==='/rest/v1/rpc/reception_guest_queue')return route.fulfill({json:{checkins:[],payments:[],checkouts:[]}})
+    if(path==='/rest/v1/rooms')return route.fulfill({json:[{id:room,lodge_id:lodge,number:'101',room_type:'Double',rate:30000,status:'Available',max_occupancy:2,additional_guest_charge:5000}]})
+    if(path==='/rest/v1/rpc/check_in_multi_guest'){
+      const data=route.request().postDataJSON()
+      expect(data.p_guests).toEqual([
+        expect.objectContaining({foreigner:true,full_name:'Foreign Guest',citizenship_iso:'KE',id_type:'Passport',id_number:'PASS-TEST',purpose:'Visit'}),
+        {simple_companion:true,full_name:'Other Guest',phone:'+255712345678',gender:'Male',citizenship_iso:'TZ',relationship:'Partner'}
+      ])
+      submitted=true
+      return route.fulfill({json:[{stay_id:'40000000-0000-4000-8000-000000000001',payment_id:null}]})
+    }
+    return route.fulfill({json:[]})
+  })
+  // Restore the mocked authenticated staff session, as on a receptionist's return visit.
+  await page.addInitScript(session=>{
+    localStorage.setItem('sb-guest-test-auth-token',JSON.stringify(session))
+  },{access_token:jwt,token_type:'bearer',expires_at:Math.floor(Date.now()/1000)+3600,expires_in:3600,refresh_token:'test-refresh-token',user})
+  await page.goto('/reception/rooms')
+  await page.getByRole('button',{name:'Check in',exact:true}).click()
+  await expect(page.getByLabel('Passport number')).toHaveCount(0)
+  await page.getByLabel('Full name',{exact:true}).fill('Foreign Guest')
+  await page.getByLabel('Mobile number',{exact:true}).fill('+254700123456')
+  await page.getByLabel('Foreigner (non-Tanzanian)').check()
+  await page.getByLabel('Country of origin').selectOption('KE')
+  await page.getByLabel('Passport number').fill('PASS-TEST')
+  await page.getByLabel('Purpose of visit').fill('Visit')
+  await page.getByRole('button',{name:'Add accompanying guest'}).click()
+  await page.getByLabel('Companion full name').fill('Other Guest')
+  await page.getByLabel('Relationship',{exact:true}).selectOption('Partner')
+  await page.getByLabel('Companion mobile number').fill('0712345678')
+  await page.getByLabel('Gender',{exact:true}).selectOption('Male')
+  await page.getByLabel('Nationality',{exact:true}).selectOption('TZ')
+  await expect(page.getByText('Guests: 2 / 2 · Booked value')).toBeVisible()
+  await page.getByRole('button',{name:'Confirm check-in'}).click()
+  await expect(page.getByRole('button',{name:'Check in',exact:true})).toBeVisible()
+  expect(submitted).toBe(true)
+})

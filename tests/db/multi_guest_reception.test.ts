@@ -299,6 +299,59 @@ describe('Multi-guest and reception-completion workflows', () => {
     expect((await database.query<{status:string}>('select status from public.rooms where id=$1',[room])).rows[0].status).toBe('Needs Cleaning')
   })
 
+  it('registers a simple accompanying guest with capacity, quoted fees, and private details', async () => {
+    const code=crypto.randomUUID()
+    await actAs(database,ids.owner)
+    const room=(await database.query<{id:string}>('select public.create_room($1,$2,$3,$4,$5) as id',[ids.lodgeOne,'Companion-01','Standard',30000,crypto.randomUUID()])).rows[0].id
+    await database.query('select public.configure_room_capacity($1,1,5000)',[room])
+    const primary={...intl({full_name:'Foreign Primary',phone:'+254700123456',id_type:'Passport',citizenship_iso:'KE',residence_iso:'KE',id_number:'PASSPORT-TEST',purpose:'Visit'}),foreigner:true}
+    const companion={full_name:'Child Companion',phone:'',gender:'Female',citizenship_iso:'TZ',relationship:'Child'}
+    const payload={...primary,companion,companion_rate:5000}
+    const submit=(details:unknown,id=code)=>database.query<{id:string}>('select public.guest_submit_checkin($1,$2,$3,2,30000,$4::jsonb) as id',[ids.lodgeOne,id,room,JSON.stringify(details)])
+    await actAs(database,'')
+    await database.exec('set role anon')
+    try {
+      await expect(submit(payload)).rejects.toThrow(/capacity/i)
+      await expect(submit({...payload,purpose:''})).rejects.toThrow(/purpose/i)
+      await expect(submit({...payload,companion:{...companion,relationship:'Spouse'}})).rejects.toThrow(/mobile/i)
+      await expect(database.query('select * from private.guest_self_requests')).rejects.toThrow(/permission denied/i)
+    } finally {await database.exec('reset role')}
+    await actAs(database,ids.owner)
+    await database.query('select public.configure_room_capacity($1,2,5000)',[room])
+    await actAs(database,'');await database.exec('set role anon')
+    let request:string
+    try{
+      const catalog=(await database.query<{c:{rooms:{id:string;max_occupancy:number;additional_guest_charge:number}[]}}>('select public.guest_lodge_catalog($1,2) as c',[ids.lodgeOne])).rows[0].c
+      expect(catalog.rooms.find(r=>r.id===room)).toMatchObject({max_occupancy:2,additional_guest_charge:5000})
+      await expect(submit({...payload,companion_rate:0})).rejects.toThrow(/price/i)
+      request=(await submit(payload)).rows[0].id
+      expect((await submit(payload)).rows[0].id).toBe(request)
+      const status=(await database.query<{s:{booked:number;balance:number;details?:unknown}}>('select public.guest_stay_status($1,$2) as s',[ids.lodgeOne,code])).rows[0].s
+      expect(status).toMatchObject({booked:70000,balance:70000});expect(status.details).toBeUndefined()
+    }finally{await database.exec('reset role')}
+    await actAs(database,ids.receptionistTwo);await database.exec('set role authenticated')
+    try {await expect(database.query('select public.reception_review_guest_checkin($1,true)',[request!])).rejects.toThrow(/forbidden/i)} finally {await database.exec('reset role')}
+    await actAs(database,ids.receptionist);await database.exec('set role authenticated')
+    try {
+      const queue=(await database.query<{q:{checkins:{id:string;companion_rate:number;details:{companion:unknown}}[]}}>('select public.reception_guest_queue($1) as q',[ids.lodgeOne])).rows[0].q
+      expect(queue.checkins.find(r=>r.id===request)).toMatchObject({companion_rate:5000,details:{companion}})
+      await database.query('select public.reception_review_guest_checkin($1,true)',[request!])
+      await database.query('select public.reception_review_guest_checkin($1,true)',[request!])
+    }finally{await database.exec('reset role')}
+    const stay=(await database.query<{stay_id:string;details:unknown}>('select stay_id,details from private.guest_self_requests where id=$1',[request!])).rows[0]
+    expect(stay.details).toBeNull()
+    const rows=(await database.query<{full_name:string;gender:string|null;id_number:string|null;relationship:string|null;guardian_contact:string|null}>('select g.full_name,g.gender,g.id_number,g.guardian_contact,sg.relationship from public.stay_guests sg join public.guests g on g.id=sg.guest_id where sg.stay_id=$1 order by sg.is_primary desc',[stay.stay_id])).rows
+    expect(rows).toHaveLength(2)
+    expect(rows[1]).toMatchObject({full_name:'Child Companion',gender:'Female',id_number:null,relationship:'Child',guardian_contact:'+254700123456'})
+    const charge=(await database.query<{guest_count_at_checkin:number;additional_guest_charge_total:number}>('select guest_count_at_checkin,additional_guest_charge_total from public.stays where id=$1',[stay.stay_id])).rows[0]
+    expect(charge).toMatchObject({guest_count_at_checkin:2,additional_guest_charge_total:10000})
+    await actAs(database,'');await database.exec('set role anon')
+    try {
+      const status=(await database.query<{s:{status:string;booked:number;balance:number}}>('select public.guest_stay_status($1,$2) as s',[ids.lodgeOne,code])).rows[0].s
+      expect(status).toMatchObject({status:'APPROVED',booked:70000,balance:70000})
+    }finally{await database.exec('reset role')}
+  })
+
   it('runs a multi-guest check-in with three guests and an initial payment', async () => {
     await actAs(database, ids.receptionist)
     const guests = JSON.stringify([

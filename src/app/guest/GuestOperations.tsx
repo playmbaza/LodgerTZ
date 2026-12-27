@@ -6,9 +6,10 @@ import QRCode from 'qrcode'
 import { supabase, getSupabaseError } from '../../lib/supabase'
 import { formatTZS } from '../../lib/money'
 import { SkeletonCard } from '../../components/Skeleton'
+import type { Companion } from '../../lib/companion'
 const money=(v:number)=>formatTZS(Number(v)*100)
 type Settings={enabled:boolean;name:string;payment_instructions:string|null}
-type Checkin={id:string;created_at:string;room:string;rate:number;nights:number;details:{full_name:string;phone:string;id_type:string;id_number:string;citizenship_iso:string;residence_iso:string;region:string;district:string;council:string;ward:string;email:string;purpose:string}}
+type Checkin={id:string;created_at:string;room:string;rate:number;companion_rate?:number;nights:number;details:{foreigner?:boolean;companion?:Companion;full_name:string;phone:string;id_type:string;id_number:string;citizenship_iso:string;residence_iso:string;region:string;district:string;council:string;ward:string;email:string;purpose:string}}
 type Payment={id:string;created_at:string;guest:string;room:string;amount:number;method:string;reference:string|null}
 type Checkout={id:string;created_at:string;guest:string;room:string;balance:number;payment_pending:boolean}
 type Queue={checkins:Checkin[];payments:Payment[];checkouts:Checkout[]}
@@ -79,8 +80,9 @@ export function GuestInbox({lodgeId}:{lodgeId:string}){
     {queue.error&&<p className="form-error">{getSupabaseError(queue.error)}</p>}{error&&<p className="form-error" role="alert">{error}</p>}{message&&<p className="form-success" role="status">{message}</p>}
     {queue.data&&<div className="guest-queue">
       <section className="panel"><h2>Check-ins ({queue.data.checkins.length})</h2>{queue.data.checkins.length===0&&<p className="muted-text">No pending check-ins.</p>}
-        {queue.data.checkins.map(r=><article className="guest-request-card" key={r.id}><div className="guest-request-heading"><div><h3>{r.details.full_name}</h3><p>Room {r.room} · {r.nights} night(s) · {money(r.rate*r.nights)}</p></div><span className="status-pill">Pending</span></div>
+        {queue.data.checkins.map(r=><article className="guest-request-card" key={r.id}><div className="guest-request-heading"><div><h3>{r.details.full_name}</h3><p>Room {r.room} · {r.nights} night(s) · {money((r.rate+(r.companion_rate??0))*r.nights)}{r.details.companion?' · 2 guests':''}</p></div><span className="status-pill">Pending</span></div>
           <dl><div><dt>Phone</dt><dd>{r.details.phone}</dd></div><div><dt>{r.details.id_type}</dt><dd>{r.details.id_number}</dd></div><div><dt>Citizenship / residence</dt><dd>{r.details.citizenship_iso} / {r.details.residence_iso}</dd></div><div><dt>Address</dt><dd>{[r.details.region,r.details.district,r.details.council,r.details.ward].filter(Boolean).join(', ')||'—'}</dd></div>{r.details.purpose&&<div><dt>Visit purpose</dt><dd>{r.details.purpose}</dd></div>}</dl>
+          {r.details.companion&&<div className="guest-companion"><strong>Accompanying guest</strong><dl><div><dt>Full name</dt><dd>{r.details.companion.full_name}</dd></div><div><dt>Mobile</dt><dd>{r.details.companion.phone||'Not provided'}</dd></div><div><dt>Gender</dt><dd>{r.details.companion.gender}</dd></div><div><dt>Nationality</dt><dd>{r.details.companion.citizenship_iso}</dd></div><div><dt>Relationship</dt><dd>{r.details.companion.relationship}</dd></div></dl></div>}
           <div className="guest-inline"><button className="primary" disabled={Boolean(busy)} onClick={()=>void review('checkin',r.id)}><Check size={16}/>Approve check-in</button><button className="secondary" disabled={Boolean(busy)} onClick={()=>void review('checkin',r.id,false)}><X size={16}/>Decline</button></div>
         </article>)}
       </section>

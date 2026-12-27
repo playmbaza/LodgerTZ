@@ -18,7 +18,7 @@ test('mobile guest flow: submit, find via ID, confirm payment, download receipt'
     let response:unknown
     if(rpc==='guest_find_stay_lodge'){expect(req.postDataJSON().p_code).toBe(code);response=lodge}
     else if(rpc==='guest_lodge_catalog')response={name:'Test Lodge',enabled:true,rooms:[{id:'20000000-0000-4000-8000-000000000001',number:'101',type:'Standard',rate:30000}]}
-    else if(rpc==='guest_submit_checkin'){const body=req.postDataJSON();code=body.p_code;expect(body.p_details.full_name).toBe('Guest Tester');response='30000000-0000-4000-8000-000000000001'}
+    else if(rpc==='guest_submit_checkin'){const body=req.postDataJSON();code=body.p_code;expect(body.p_details.full_name).toBe('Guest Tester');expect(body.p_details).toMatchObject({foreigner:true,citizenship_iso:'US',id_type:'Passport',id_number:'ID-123',purpose:'Holiday'});expect(body.p_details.companion).toBeUndefined();response='30000000-0000-4000-8000-000000000001'}
     else if(rpc==='guest_stay_status'){
       expect(req.postDataJSON().p_code).toBe(code)
       response={status:state,room:'101',nights:1,booked:30000,paid:verified?30000:0,balance:verified?0:30000,checkout_requested:checkout,payment_pending:paymentPending,payment_instructions:'Pay at reception',receipts:verified?[{code:'INTERNAL-TEST-01',date:'2026-12-26T12:00:00Z',amount:30000,method:'M-Pesa',guest:'Guest Tester',room:'101',paid:30000,balance:0}]:[]}
@@ -49,11 +49,13 @@ test('mobile guest flow: submit, find via ID, confirm payment, download receipt'
   await expect(page.getByText('Test Lodge',{exact:true})).toBeVisible()
   await page.getByLabel('Full name').fill('Guest Tester')
   await page.getByLabel('Mobile number').fill('+14155550123')
-  await page.getByLabel('Identification type').selectOption('Passport')
-  await page.getByLabel('ID number').fill('ID-123')
-  await page.getByLabel('Citizenship').selectOption('US')
-  await page.getByLabel('Country of residence').selectOption('US')
-  await page.getByRole('checkbox').check()
+  await expect(page.getByLabel('Country of origin')).toHaveCount(0)
+  await page.getByLabel('Foreigner (non-Tanzanian)').check()
+  await page.getByLabel('Country of origin').selectOption('US')
+  await page.getByLabel('Passport number').fill('ID-123')
+  await page.getByLabel('Purpose of visit').fill('Holiday')
+  await expect(page.getByLabel('Country of residence')).toHaveValue('US')
+  await page.getByRole('checkbox',{name:/I confirm the information/}).check()
   await page.getByRole('button',{name:'Continue to rooms'}).click()
   await page.getByRole('button',{name:/Room 101/}).click()
   await page.getByRole('button',{name:'Complete check-in request'}).click()
@@ -122,4 +124,103 @@ test('camera scans the QR, opens the correct lodge, and releases the camera',asy
   await expect(page.getByRole('heading',{name:'Your details'})).toBeVisible()
   await expect(page.getByText('Scanned Lodge',{exact:true})).toBeVisible()
   await expect(page.locator('body')).toHaveAttribute('data-qr-camera-stopped','true')
+})
+
+test('conditional companion fields are removed when unchecked; room capacity and extra fee apply',async({page})=>{
+  const lodge='10000000-0000-4000-8000-000000000001'
+  const suitable='20000000-0000-4000-8000-000000000002'
+  let submitted=false
+  await page.setViewportSize({width:390,height:844})
+  await page.route('https://guest-test.supabase.co/**',async route=>{
+    const rpc=route.request().url().split('/').pop()
+    if(rpc==='guest_lodge_catalog') return route.fulfill({json:{name:'Test Lodge',enabled:true,rooms:[
+      {id:'20000000-0000-4000-8000-000000000001',number:'101',type:'Single',rate:25000,max_occupancy:1,additional_guest_charge:0},
+      {id:suitable,number:'102',type:'Double',rate:30000,max_occupancy:2,additional_guest_charge:5000}
+    ]}})
+    if(rpc==='guest_location_options') return route.fulfill({json:[]})
+    if(rpc==='guest_submit_checkin'){
+      const body=route.request().postDataJSON()
+      expect(body.p_room).toBe(suitable);expect(body.p_rate).toBe(30000)
+      expect(body.p_details).toMatchObject({foreigner:true,companion_rate:5000,companion:{full_name:'Dependent Guest',phone:'',gender:'Female',citizenship_iso:'TZ',relationship:'Child'}})
+      submitted=true
+      return route.fulfill({json:'30000000-0000-4000-8000-000000000001'})
+    }
+    if(rpc==='guest_stay_status') return route.fulfill({json:{status:'PENDING',nights:1,booked:35000,paid:0,balance:35000,checkout_requested:false,payment_pending:false,receipts:[]}})
+    return route.fulfill({status:404,json:{message:'Unknown mock'}})
+  })
+  await page.goto('/guest/'+lodge)
+  await expect(page.getByLabel('ID number',{exact:true})).toBeVisible()
+  await expect(page.getByLabel('Passport number')).toHaveCount(0)
+  await expect(page.getByLabel('Companion full name')).toHaveCount(0)
+  await page.getByLabel('Full name',{exact:true}).fill('Primary Guest')
+  await page.getByLabel('Mobile number',{exact:true}).fill('+254700123456')
+  await page.getByLabel('Foreigner (non-Tanzanian)').check()
+  await page.getByLabel('Country of origin').selectOption('KE')
+  await page.getByLabel('Passport number').fill('PASS-1234')
+  await page.getByLabel('Purpose of visit').fill('Family visit')
+  await expect(page.getByLabel('Region',{exact:true})).toHaveCount(0)
+  await page.getByLabel('Staying with another person').check()
+  await page.getByLabel('Companion full name').fill('Discarded Name')
+  await page.getByLabel('Staying with another person').uncheck()
+  await expect(page.getByLabel('Companion full name')).toHaveCount(0)
+  await page.getByLabel('Staying with another person').check()
+  await expect(page.getByLabel('Companion full name')).toHaveValue('')
+  await page.getByLabel('Companion full name').fill('Dependent Guest')
+  await page.getByLabel('Relationship',{exact:true}).selectOption('Child')
+  await page.getByLabel('Gender',{exact:true}).selectOption('Female')
+  await page.getByLabel('Nationality',{exact:true}).selectOption('TZ')
+  await expect(page.getByLabel('Companion mobile (optional)')).toBeVisible()
+  await page.getByRole('checkbox',{name:/I confirm the information/}).check()
+  await page.getByRole('button',{name:'Continue to rooms'}).click()
+  await expect(page.getByRole('button',{name:/Room 101/})).toHaveCount(0)
+  await page.getByRole('button',{name:/Room 102/}).click()
+  await expect(page.getByText('Estimated total · 2 guests · 1 night')).toBeVisible()
+  await expect(page.getByText(/35,000/).last()).toBeVisible()
+  await page.getByRole('button',{name:'Complete check-in request'}).click()
+  await expect(page.getByText('Waiting for reception')).toBeVisible()
+  expect(submitted).toBe(true)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true)
+})
+
+test('Tanzanian guest can check in with an adult companion without foreigner fields',async({page})=>{
+  const lodge='10000000-0000-4000-8000-000000000001'
+  let submitted=false
+  const locationOptions={REGION:{id:'region',name:'Fixture Region'},DISTRICT:{id:'district',name:'Fixture District'},COUNCIL:{id:'council',name:'Fixture Council'},WARD:{id:'ward',name:'Fixture Ward'}}
+  await page.route('https://guest-test.supabase.co/**',async route=>{
+    const rpc=route.request().url().split('/').pop()
+    if(rpc==='guest_lodge_catalog') return route.fulfill({json:{name:'Test Lodge',enabled:true,rooms:[{id:'room',number:'101',type:'Double',rate:25000,max_occupancy:2,additional_guest_charge:0}]}})
+    if(rpc==='guest_location_options'){
+      const level=route.request().postDataJSON().p_level as keyof typeof locationOptions
+      return route.fulfill({json:[locationOptions[level]]})
+    }
+    if(rpc==='guest_submit_checkin'){
+      expect(route.request().postDataJSON().p_details).toMatchObject({foreigner:false,citizenship_iso:'TZ',id_type:'NIDA',id_number:'ID-TEST',purpose:'',region:'Fixture Region',district:'Fixture District',council:'Fixture Council',companion:{full_name:'Another Guest',phone:'+255712345678',gender:'Male',citizenship_iso:'KE',relationship:'Spouse'},companion_rate:0})
+      submitted=true
+      return route.fulfill({json:'30000000-0000-4000-8000-000000000001'})
+    }
+    if(rpc==='guest_stay_status') return route.fulfill({json:{status:'PENDING',nights:1,booked:25000,paid:0,balance:25000,checkout_requested:false,payment_pending:false,receipts:[]}})
+    return route.fulfill({status:404,json:{message:'Unknown mock'}})
+  })
+  await page.goto('/guest/'+lodge)
+  await page.getByLabel('Full name',{exact:true}).fill('Tanzanian Guest')
+  await page.getByLabel('Mobile number',{exact:true}).fill('0786000000')
+  await expect(page.getByLabel('Foreigner (non-Tanzanian)')).not.toBeChecked()
+  await expect(page.getByLabel('Purpose of visit')).toHaveCount(0)
+  await page.getByLabel('ID number',{exact:true}).fill('ID-TEST')
+  await page.getByRole('combobox',{name:'Region',exact:true}).selectOption('region')
+  await page.getByRole('combobox',{name:'District',exact:true}).selectOption('district')
+  await page.getByRole('combobox',{name:'Council',exact:true}).selectOption('council')
+  await page.getByRole('combobox',{name:'Ward',exact:true}).selectOption('ward')
+  await page.getByLabel('Staying with another person').check()
+  await page.getByLabel('Companion full name').fill('Another Guest')
+  await page.getByLabel('Relationship',{exact:true}).selectOption('Spouse')
+  await page.getByLabel('Companion mobile number').fill('0712345678')
+  await page.getByLabel('Gender',{exact:true}).selectOption('Male')
+  await page.getByLabel('Nationality',{exact:true}).selectOption('KE')
+  await page.getByRole('checkbox',{name:/I confirm the information/}).check()
+  await page.getByRole('button',{name:'Continue to rooms'}).click()
+  await page.getByRole('button',{name:/Room 101/}).click()
+  await page.getByRole('button',{name:'Complete check-in request'}).click()
+  await expect(page.getByText('Waiting for reception')).toBeVisible()
+  expect(submitted).toBe(true)
 })

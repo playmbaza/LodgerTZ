@@ -42,7 +42,7 @@ export interface Database {
       }>
       guests: Table<{
         id: string; lodge_id: string; full_name: string; phone: string | null
-        id_type: string; id_number: string; residence: string | null
+        id_type: string | null; id_number: string | null; gender: string | null; residence: string | null
         nationality: string | null; purpose: string | null
         email: string | null; id_issuing_country: string | null
         residence_country: string | null; residence_region: string | null
@@ -347,7 +347,7 @@ export interface Database {
         Returns: {
           id: string; lodge_id: string; full_name: string; phone: string | null
           citizenship: string | null; residence_country: string | null
-          id_type: string; id_number: string; stay_id: string | null
+          id_type: string | null; id_number: string | null; stay_id: string | null
           room_number: string | null; is_primary: boolean; is_active: boolean; created_at: string
         }[]
       }
