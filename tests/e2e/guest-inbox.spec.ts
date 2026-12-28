@@ -14,6 +14,8 @@ for(const role of ['LODGE_OWNER','RECEPTIONIST'] as const){
     const jwt=[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:user.id,role:'authenticated',exp:expiresAt})).toString('base64url'),'test-signature'].join('.')
     const session={access_token:jwt,token_type:'bearer',expires_at:expiresAt,expires_in:3600,refresh_token:'test-refresh-token',user}
     let approved=false
+    let accessEnabled=true
+    let paymentInstructions='Pay at reception'
     await page.route('https://guest-test.supabase.co/**',async route=>{
       const path=new URL(route.request().url()).pathname
       if(path==='/auth/v1/user')return route.fulfill({json:user})
@@ -21,6 +23,24 @@ for(const role of ['LODGE_OWNER','RECEPTIONIST'] as const){
       if(path==='/rest/v1/profiles')return route.fulfill({json:{role,lodge_id:lodge,account_status:'ACTIVE'}})
       if(path==='/rest/v1/lodges')return route.fulfill({json:[{id:lodge,name:'Fixture Lodge'}]})
       if(path==='/rest/v1/rpc/my_portal_login_id')return route.fulfill({json:role==='LODGE_OWNER'?'F2026-OWN-001':'F2026-R001'})
+      if(path==='/rest/v1/rpc/guest_access_settings'){
+        expect(route.request().postDataJSON()).toEqual({p_lodge:lodge})
+        return route.fulfill({json:{enabled:accessEnabled,name:'Fixture Lodge',payment_instructions:paymentInstructions}})
+      }
+      if(path==='/rest/v1/rpc/set_guest_access'){
+        expect(role).toBe('LODGE_OWNER')
+        const args=route.request().postDataJSON()
+        expect(args.p_lodge).toBe(lodge)
+        accessEnabled=args.p_enabled
+        return route.fulfill({json:null})
+      }
+      if(path==='/rest/v1/rpc/set_guest_payment_instructions'){
+        expect(role).toBe('LODGE_OWNER')
+        const args=route.request().postDataJSON()
+        expect(args.p_lodge).toBe(lodge)
+        paymentInstructions=args.p_instructions
+        return route.fulfill({json:null})
+      }
       if(path==='/rest/v1/rpc/reception_guest_inbox_v3'){
         expect(route.request().postDataJSON()).toEqual({p_lodge:lodge,p_limit:50})
         return route.fulfill({json:{
@@ -38,7 +58,41 @@ for(const role of ['LODGE_OWNER','RECEPTIONIST'] as const){
     })
     await page.addInitScript(value=>{localStorage.setItem('sb-guest-test-auth-token',JSON.stringify(value));localStorage.setItem('ll-language','sw')},session)
     await page.setViewportSize({width:1280,height:900})
-    await page.goto(role==='LODGE_OWNER'?'/owner/guest-requests':'/reception/guest-requests')
+    const base=role==='LODGE_OWNER'?'/owner':'/reception'
+    await page.goto(base+'/guest-requests')
+    await expect(page.getByRole('heading',{name:'Test Guest',exact:true})).toBeVisible()
+    const navigation=page.getByRole('navigation')
+    await expect(navigation.getByRole('button',{name:'Maombi ya wageni',exact:true})).toHaveCount(1)
+    await expect(navigation.getByRole('button',{name:'QR ya wageni',exact:true})).toHaveCount(0)
+    await expect(page.locator('.guest-qr-panel')).toHaveCount(0)
+    await page.getByRole('button',{name:'QR ya wageni',exact:true}).click()
+    await expect(page).toHaveURL(base+'/guest-requests?qr=1')
+    const qr=page.locator('.guest-qr-panel')
+    await expect(qr).toBeVisible()
+    await expect(qr.locator('img')).toHaveAttribute('src',/^data:image\/png;base64,/)
+    await expect(qr.getByRole('link',{name:'Fungua',exact:true})).toHaveAttribute('href','http://127.0.0.1:8091/guest/'+lodge)
+    await expect(qr.getByRole('link',{name:'Msimbo wa QR'})).toHaveAttribute('download','LodgeLedger-guest-QR.png')
+    await expect(page.getByRole('heading',{name:'Test Guest',exact:true})).toBeVisible()
+    if(role==='LODGE_OWNER'){
+      await qr.getByRole('button',{name:'Sitisha maombi mapya'}).click()
+      await expect(qr.getByRole('button',{name:'Ruhusu wageni kujisajili'})).toBeVisible()
+      await qr.getByRole('button',{name:'Ruhusu wageni kujisajili'}).click()
+      await expect(qr.getByRole('button',{name:'Sitisha maombi mapya'})).toBeVisible()
+      await qr.getByRole('textbox',{name:'Maelekezo ya malipo kwa wageni'}).fill('Cash at reception')
+      await qr.getByRole('button',{name:'Hifadhi maelekezo ya malipo'}).click()
+      await expect(qr.getByRole('button',{name:'Hifadhi maelekezo ya malipo'})).toBeDisabled()
+      expect(paymentInstructions).toBe('Cash at reception')
+    }else{
+      await expect(qr.getByRole('button',{name:'Sitisha maombi mapya'})).toHaveCount(0)
+      await expect(qr.getByRole('textbox',{name:'Maelekezo ya malipo kwa wageni'})).toHaveCount(0)
+    }
+    for(const width of [320,390,768,1280]){
+      await page.setViewportSize({width,height:900})
+      await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    }
+    await page.getByRole('button',{name:'Ficha QR ya wageni'}).click()
+    await expect(page).toHaveURL(base+'/guest-requests')
+    await expect(qr).toHaveCount(0)
     await expect(page.getByRole('heading',{name:'Test Guest',exact:true})).toBeVisible()
     await expect(page.getByText('TEST-12345678',{exact:true})).toBeVisible()
     await expect(page.getByText('Test Companion',{exact:true})).toBeVisible()
@@ -64,6 +118,11 @@ for(const role of ['LODGE_OWNER','RECEPTIONIST'] as const){
     await page.reload()
     await expect(page.getByRole('heading',{name:'Test Guest',exact:true})).toBeVisible()
     await expect(page.getByText('•••• 5678',{exact:true})).toBeVisible()
+    // Older QR bookmarks still land on the merged page with QR expanded.
+    await page.goto(base+'/guest-qr')
+    await expect(page).toHaveURL(base+'/guest-requests?qr=1')
+    await expect(qr).toBeVisible()
+    await expect(page.getByRole('heading',{name:'Test Guest',exact:true})).toBeVisible()
     expect(approved).toBe(true)
   })
 }

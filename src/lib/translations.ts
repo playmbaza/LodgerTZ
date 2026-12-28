@@ -13,6 +13,7 @@ export const swahili: Record<string, string> = {
   "Revenue & reports": "Mapato na ripoti",
   "Receptionists": "Wahudumu wa mapokezi",
   "Guest QR": "QR ya wageni",
+  "Hide guest QR": "Ficha QR ya wageni",
   "Settings": "Mipangilio",
   "Sign in": "Ingia",
   "Login": "Ingia",

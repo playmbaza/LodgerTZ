@@ -14,9 +14,8 @@ import { PasswordField, SubmitButton, TextField } from '../components/FormField'
 
 const GuestHome = lazy(() => import('./guest/GuestHome').then((module) => ({ default: module.GuestHome })))
 const GuestSelfService = lazy(() => import('./guest/GuestSelfService').then((module) => ({ default: module.GuestSelfService })))
-const GuestInbox = lazy(() => import('./guest/GuestOperations').then((module) => ({ default: module.GuestInbox })))
+const GuestInbox = lazy(() => import('./guest/GuestRequestInbox').then((module) => ({ default: module.GuestRequestInbox })))
 const GuestInboxAlert = lazy(() => import('./guest/GuestOperations').then((module) => ({ default: module.GuestInboxAlert })))
-const GuestQRPanel = lazy(() => import('./guest/GuestOperations').then((module) => ({ default: module.GuestQRPanel })))
 const OwnerSignupPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.OwnerSignupPage })))
 const OwnerWorkspace = lazy(() => import('./owner/OwnerWorkspace').then((module) => ({ default: module.OwnerWorkspace })))
 const OwnerOnboardingPage = lazy(() => import('./OwnerRegistration').then((module) => ({ default: module.OwnerOnboardingPage })))
@@ -34,14 +33,14 @@ const ShiftPage = lazy(() => import('./reception/ReservationsAndShift').then((mo
 
 const roleLinks: Record<Role, { label: string; to: string; icon: typeof LayoutDashboard }[]> = {
   RECEPTIONIST: [
-    ['Dashboard', '/reception/dashboard', LayoutDashboard], ['Guest requests', '/reception/guest-requests', ClipboardCheck], ['Guest QR', '/reception/guest-qr', ReceiptText], ['Rooms', '/reception/rooms', BedDouble],
+    ['Dashboard', '/reception/dashboard', LayoutDashboard], ['Guest requests', '/reception/guest-requests', ClipboardCheck], ['Rooms', '/reception/rooms', BedDouble],
     ['Guests', '/reception/ledger', Users], ['Reservations', '/reception/reservations', ClipboardCheck],
     ['Payments', '/reception/payments', WalletCards], ['Receipts', '/reception/receipts', ReceiptText], ['Shift', '/reception/shift', DollarSign]
   ].map(([label, to, icon]) => ({ label: String(label), to: String(to), icon: icon as typeof LayoutDashboard })),
   LODGE_OWNER: [
     ['Dashboard', '/owner/dashboard', LayoutDashboard], ['Lodges', '/owner/lodges', Building2], ['Guest requests','/owner/guest-requests',ClipboardCheck], ['Rooms', '/owner/rooms', BedDouble],
     ['Guest ledger', '/owner/guest-ledger', Users], ['Revenue & reports', '/owner/revenue', BarChart3],
-    ['Receptionists', '/owner/staff', Users], ['Guest QR', '/owner/guest-qr', ReceiptText], ['Settings', '/owner/settings', Building2]
+    ['Receptionists', '/owner/staff', Users], ['Settings', '/owner/settings', Building2]
   ].map(([label, to, icon]) => ({ label: String(label), to: String(to), icon: icon as typeof LayoutDashboard }))
 }
 
@@ -247,6 +246,10 @@ function ProtectedLayout({ allowed }: { allowed: Role[] }) {
   }
 
   if (role === 'LODGE_OWNER' && location.pathname === '/owner/onboarding') return <OwnerOnboardingPage />
+  // Preserve old QR bookmarks without keeping a separate navigation item.
+  if (location.pathname === (role==='LODGE_OWNER'?'/owner/guest-qr':'/reception/guest-qr')) {
+    return <Navigate to={role==='LODGE_OWNER'?'/owner/guest-requests?qr=1':'/reception/guest-requests?qr=1'} replace />
+  }
   if (!links.some(link => link.to === location.pathname)) return <Navigate to={roleHome[role]} replace />
 
   return (
@@ -392,13 +395,11 @@ function PortalPage() {
   if (!role || !lodgeId) return <Navigate to="/login" replace />
   if (role === 'LODGE_OWNER') {
     if (location.pathname === '/owner/guest-requests') return <GuestInbox lodgeId={lodgeId} owner />
-    if (location.pathname === '/owner/guest-qr') return <GuestQRPanel lodgeId={lodgeId} owner />
     if (location.pathname === '/owner/staff') return <OwnerStaffPage />
     if (location.pathname === '/owner/lodges') return <OwnerLodgesPage />
     return <OwnerWorkspace key={location.pathname + lodgeId} lodgeId={lodgeId} page={location.pathname.split('/').pop() ?? 'dashboard'} />
   }
   switch (location.pathname) {
-    case '/reception/guest-qr': return <GuestQRPanel lodgeId={lodgeId} />
     case '/reception/guest-requests': return <GuestInbox lodgeId={lodgeId} />
     case '/reception/dashboard': return <ReceptionDashboard lodgeId={lodgeId} />
     case '/reception/rooms': return <ReceptionRoomsPage lodgeId={lodgeId} />

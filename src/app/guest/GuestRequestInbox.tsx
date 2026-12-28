@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { ArrowDownToLine, ArrowUpFromLine, BedDouble, CalendarClock, Check, CheckCircle2, ChevronDown, ClipboardList, Clock3, History, QrCode, RefreshCw, Search, UserRound, UsersRound, WalletCards, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { isSwahili, localizeCountry, tr, uiError, useUiLanguage } from '../../lib/i18n'
 import { supabase, getSupabaseError } from '../../lib/supabase'
 import { formatTZS } from '../../lib/money'
 import { SkeletonCard } from '../../components/Skeleton'
+import { GuestQRPanel } from './GuestOperations'
 
 type CompanionDetails = { full_name:string; phone?:string|null; gender?:string|null; nationality?:string|null; citizenship_iso?:string|null; relationship?:string|null }
 type Identity = { full_name?:string|null; guest?:string|null; phone?:string|null; id_type?:string|null; id_number?:string|null; id_masked?:string|null; citizenship_iso?:string|null; nationality?:string|null; residence_iso?:string|null; residence?:string|null; region?:string|null; district?:string|null; council?:string|null; ward?:string|null; email?:string|null; purpose?:string|null; gender?:string|null; companion?:CompanionDetails|null }
@@ -132,6 +133,14 @@ function matches(term:string,...fields:unknown[]) {return !term||fields.some(f=>
 export function GuestRequestInbox({lodgeId,owner=false}:{lodgeId:string;owner?:boolean}){
   useUiLanguage()
   const client=useQueryClient()
+  const [params,setParams]=useSearchParams()
+  const qrOpen=params.get('qr')==='1'
+  const toggleQR=()=>{
+    const next=new URLSearchParams(params)
+    if(qrOpen)next.delete('qr')
+    else next.set('qr','1')
+    setParams(next,{replace:true})
+  }
   const queue=useQuery({queryKey:['guest-inbox-detail',lodgeId],enabled:Boolean(supabase&&lodgeId),refetchInterval:5000,retry:false,queryFn:async()=>{
     const {data,error}=await supabase!.rpc('reception_guest_inbox_v3',{p_lodge:lodgeId,p_limit:50});if(error)throw error;return data as unknown as Inbox
   }})
@@ -174,7 +183,8 @@ export function GuestRequestInbox({lodgeId,owner=false}:{lodgeId:string;owner?:b
   }
   const actionBusy=Boolean(busy)||queue.isError
   return <div className="guest-inbox-page">
-    <div className="inbox-toolbar"><div className="inbox-live"><span className={queue.isError?'inbox-live-dot inbox-live-error':'inbox-live-dot'} aria-hidden="true"/><div><strong>{queue.isError?tr("Connection interrupted"):queue.isPending?tr("Loading…"):pending>0?(isSwahili()?'Maombi '+pending+' yanasubiri':pending+' requests waiting'):tr("No pending requests")}</strong>{queue.dataUpdatedAt>0&&<small>{tr("Last updated")} {new Date(queue.dataUpdatedAt).toLocaleTimeString(isSwahili()?'sw-TZ':'en-TZ',{timeZone:'Africa/Dar_es_Salaam',hour:'2-digit',minute:'2-digit',second:'2-digit'})}</small>}</div></div><div className="inbox-toolbar-actions"><Link className="secondary" to={owner?'/owner/guest-qr':'/reception/guest-qr'}><QrCode size={17}/>{tr("Guest QR")}</Link><button className="secondary" disabled={queue.isFetching} onClick={()=>void queue.refetch()}><RefreshCw size={16} className={queue.isFetching?'inbox-spin':''}/>{tr(queue.isFetching?"Updating…":"Refresh")}</button></div></div>
+    <div className="inbox-toolbar"><div className="inbox-live"><span className={queue.isError?'inbox-live-dot inbox-live-error':'inbox-live-dot'} aria-hidden="true"/><div><strong>{queue.isError?tr("Connection interrupted"):queue.isPending?tr("Loading…"):pending>0?(isSwahili()?'Maombi '+pending+' yanasubiri':pending+' requests waiting'):tr("No pending requests")}</strong>{queue.dataUpdatedAt>0&&<small>{tr("Last updated")} {new Date(queue.dataUpdatedAt).toLocaleTimeString(isSwahili()?'sw-TZ':'en-TZ',{timeZone:'Africa/Dar_es_Salaam',hour:'2-digit',minute:'2-digit',second:'2-digit'})}</small>}</div></div><div className="inbox-toolbar-actions"><button type="button" className="secondary" aria-expanded={qrOpen} aria-controls="guest-qr-settings" onClick={toggleQR}><QrCode size={17}/>{tr(qrOpen?"Hide guest QR":"Guest QR")}<ChevronDown size={16} className={qrOpen?'inbox-chevron-open':''}/></button><button className="secondary" disabled={queue.isFetching} onClick={()=>void queue.refetch()}><RefreshCw size={16} className={queue.isFetching?'inbox-spin':''}/>{tr(queue.isFetching?"Updating…":"Refresh")}</button></div></div>
+    <div id="guest-qr-settings" hidden={!qrOpen}>{qrOpen&&<GuestQRPanel lodgeId={lodgeId} owner={owner}/>}</div>
     {queue.error&&<p className="form-error" role="alert">{tr(queue.data?"Connection interrupted. Showing last received data.":"Could not refresh the guest requests.")} {uiError(getSupabaseError(queue.error))}</p>}
     {error&&<p className="form-error" role="alert">{uiError(error)}</p>}
     {message&&<div className="inbox-success" role="status"><CheckCircle2 size={20}/><span>{tr(message)}</span><button type="button" className="inbox-dismiss" aria-label={tr("Dismiss")} onClick={()=>setMessage('')}><X size={17}/></button></div>}

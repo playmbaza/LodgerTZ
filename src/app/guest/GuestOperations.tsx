@@ -59,4 +59,3 @@ export function GuestInboxAlert({lodgeId,owner=false}:{lodgeId:string;owner?:boo
   if(!n)return null
   return <Link className="guest-inbox-alert" to={owner?"/owner/guest-requests":"/reception/guest-requests"}><BellRing size={20}/><span><strong>{isSwahili()?`Maombi ${n} ya wageni yanasubiri`:`${n} guest request${n===1?'':'s'} waiting`}</strong><small>{tr("Open the guest requests inbox")}</small></span></Link>
 }
-export { GuestRequestInbox as GuestInbox } from './GuestRequestInbox'
