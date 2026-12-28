@@ -81,7 +81,7 @@ describe('Multi-guest and reception-completion workflows', () => {
       create role authenticated nologin;
       create role service_role nologin bypassrls;
       create schema auth;
-      create table auth.users(id uuid primary key, email text unique, email_confirmed_at timestamptz, raw_user_meta_data jsonb, raw_app_meta_data jsonb);
+      create table auth.users(id uuid primary key, email varchar(255) unique, email_confirmed_at timestamptz, raw_user_meta_data jsonb, raw_app_meta_data jsonb);
       create function auth.uid() returns uuid language sql stable as $$
         select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
       $$;
@@ -350,6 +350,18 @@ describe('Multi-guest and reception-completion workflows', () => {
       expect(rows.some(r=>r.login_id===codes[0])).toBe(true)
       expect(rows.some(r=>r.login_id===codes[1])).toBe(false)
       expect(JSON.stringify(rows)).not.toContain('@lodgeledger.invalid')
+      // Supabase Auth uses varchar(255), not text. Exercise v5's actual return type.
+      const directory='select * from public.owner_staff_directory_v5($1)'
+      const current=(await database.query(directory,[ids.lodgeOne])).rows as Record<string,unknown>[]
+      expect(current.find(r=>r.user_id===members[0].user)).toMatchObject({login_id:codes[0],active:true,login_email:null})
+      expect(current.some(r=>r.user_id===members[1].user)).toBe(false)
+      expect(JSON.stringify(current)).not.toContain('@lodgeledger.invalid')
+      const second=(await database.query(directory,[otherLodge])).rows
+      expect(second).toEqual([expect.objectContaining({user_id:members[1].user,login_id:codes[1],login_email:null})])
+      await expect(database.query(directory,[ids.lodgeTwo])).rejects.toMatchObject({code:'42501'})
+      await actAs(database,ids.receptionist)
+      await expect(database.query(directory,[ids.lodgeOne])).rejects.toMatchObject({code:'42501'})
+      await actAs(database,ids.owner)
       await expect(database.query(resolve,[codes[0],hash,network])).rejects.toMatchObject({code:'42501'})
     } finally {await database.exec('reset role')}
     await database.exec('set role service_role')
@@ -358,6 +370,17 @@ describe('Multi-guest and reception-completion workflows', () => {
       expect((await database.query(resolve,[codes[1],'f'.repeat(64),network])).rows).toEqual([{allowed:true,login_email:emails[1]}])
     }finally{await database.exec('reset role')}
     await database.query('select public.owner_set_staff_access($1,$2,false,$3)',[ids.lodgeOne,members[0].user,'Test suspension'])
+    await database.exec('set role authenticated')
+    try {
+      expect((await database.query('select * from public.owner_staff_directory_v5($1)',[ids.lodgeOne])).rows).toContainEqual(expect.objectContaining({user_id:members[0].user,active:false,login_email:null}))
+    }finally{await database.exec('reset role')}
+    // The real-email branch must also be text. Simulate the Auth API email change.
+    const realEmail='staff-real@example.test'
+    await database.query('update auth.users set email=$1 where id=$2',[realEmail,members[1].user])
+    await database.exec('set role authenticated')
+    try {
+      expect((await database.query('select * from public.owner_staff_directory_v5($1)',[otherLodge])).rows).toContainEqual(expect.objectContaining({user_id:members[1].user,login_id:codes[1],login_email:realEmail}))
+    }finally{await database.exec('reset role')}
     expect((await database.query(resolve,[codes[0],hash,network])).rows).toEqual([{allowed:true,login_email:null}])
     await database.query('select public.owner_set_staff_access($1,$2,true,$3)',[ids.lodgeOne,members[0].user,'Test restore'])
     expect((await database.query(resolve,[codes[0],hash,network])).rows).toEqual([{allowed:true,login_email:emails[0]}])
