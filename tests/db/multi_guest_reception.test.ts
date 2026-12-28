@@ -796,23 +796,44 @@ describe('Multi-guest and reception-completion workflows', () => {
     try {
       const inbox=(await database.query<{q:{checkins:{id:string}[]}}>('select public.reception_guest_queue_v2($1) as q',[ids.lodgeOne])).rows[0].q
       expect(inbox.checkins.some(x=>x.id===request)).toBe(true)
+      const detailed=(await database.query<{q:{checkins:{id:string;details:{full_name:string;id_number:string}}[];history:unknown[]}}>('select public.reception_guest_inbox_v3($1,50) as q',[ids.lodgeOne])).rows[0].q
+      expect(detailed.checkins.find(x=>x.id===request)?.details).toMatchObject({full_name:'Owner Approved Guest',id_number:'OWNER-LIVE-901'})
       await database.query('select public.reception_review_guest_checkin($1,true)',[request])
+      const reviewed=(await database.query<{q:{checkins:{id:string}[];history:{id:string;kind:string;status:string;guest_reference:string;stay:{guest:string;phone:string;id_masked:string;booked:number;paid:number;balance:number}}[]}}>('select public.reception_guest_inbox_v3($1,50) as q',[ids.lodgeOne])).rows[0].q
+      expect(reviewed.checkins.some(x=>x.id===request)).toBe(false)
+      const recorded=reviewed.history.find(x=>x.id===request&&x.kind==='checkin')
+      expect(recorded).toMatchObject({status:'APPROVED',stay:{guest:'Owner Approved Guest',phone:'+14155550901',id_masked:'•••• -901',booked:30000,paid:0,balance:30000}})
+      expect(recorded?.guest_reference).toBeTruthy()
+      expect(JSON.stringify(recorded)).not.toContain('OWNER-LIVE-901')
+      expect(JSON.stringify(recorded)).not.toContain('code_hash')
     } finally {await database.exec('reset role')}
     const after=await version();expect(after).toBeGreaterThan(before)
     await actAs(database,ids.receptionistTwo); await database.exec('set role authenticated')
     try {
       expect((await database.query('select lodge_id from public.lodge_sync_versions where lodge_id=$1',[ids.lodgeOne])).rows).toHaveLength(0)
       await expect(database.query('select public.reception_guest_queue_v2($1)',[ids.lodgeOne])).rejects.toThrow(/forbidden/i)
+      await expect(database.query('select public.reception_guest_inbox_v3($1,50)',[ids.lodgeOne])).rejects.toThrow(/forbidden/i)
+      await expect(database.query('select private.guest_inbox_stay_summary($1,null)',[ids.lodgeOne])).rejects.toThrow(/permission denied/i)
       await expect(database.query('select public.reception_review_guest_checkin($1,true)',[request])).rejects.toThrow(/forbidden/i)
     } finally {await database.exec('reset role')}
     await actAs(database,ids.receptionist)
     expect((await database.query<{q:{checkins:{id:string}[]}}>('select public.reception_guest_queue_v2($1) as q',[ids.lodgeOne])).rows[0].q.checkins.some(x=>x.id===request)).toBe(false)
+    const staffHistory=(await database.query<{q:{history:{id:string;status:string;stay:{guest:string}}[]}}>('select public.reception_guest_inbox_v3($1,50) as q',[ids.lodgeOne])).rows[0].q.history
+    expect(staffHistory.find(x=>x.id===request)).toMatchObject({status:'APPROVED',stay:{guest:'Owner Approved Guest'}})
     await actAs(database,'')
     const claim=(await database.query<{id:string}>("select public.guest_claim_payment($1,$2,$3,30000,'M-Pesa','OWNER-LIVE-TXN',true) as id",[ids.lodgeOne,code,crypto.randomUUID()])).rows[0].id
     expect(await version()).toBeGreaterThan(after)
     await actAs(database,ids.owner)
+    const paymentInbox=(await database.query<{q:{payments:{id:string;guest_reference:string;stay:{guest:string;balance:number}}[];checkouts:{id:string;stay:{guest:string}}[]}}>('select public.reception_guest_inbox_v3($1,50) as q',[ids.lodgeOne])).rows[0].q
+    expect(paymentInbox.payments.find(x=>x.id===claim)).toMatchObject({stay:{guest:'Owner Approved Guest',balance:30000}})
+    expect(paymentInbox.checkouts.find(x=>x.id===request)).toMatchObject({stay:{guest:'Owner Approved Guest'}})
     await database.query('select public.reception_review_guest_payment($1,true)',[claim])
     await database.query('select public.reception_approve_guest_checkout($1)',[request])
+    const activity=(await database.query<{q:{history:{id:string;kind:string;status:string;receipt_code:string|null;stay:{paid:number;balance:number;check_out:string|null}}[]}}>('select public.reception_guest_inbox_v3($1,50) as q',[ids.lodgeOne])).rows[0].q.history
+    expect(activity.find(x=>x.kind==='payment'&&x.id===claim)).toMatchObject({status:'APPROVED',stay:{paid:30000,balance:0}})
+    expect(activity.find(x=>x.kind==='payment'&&x.id===claim)?.receipt_code).toBeTruthy()
+    expect(activity.find(x=>x.kind==='checkout'&&x.id===request)?.stay.check_out).toBeTruthy()
+    expect((await database.query<{q:{history:unknown[]}}>('select public.reception_guest_inbox_v3($1,1) as q',[ids.lodgeOne])).rows[0].q.history).toHaveLength(1)
     const ledger=(await database.query('select * from public.owner_stay_ledger_v2($1,100)',[ids.lodgeOne])).rows
     expect(ledger.some(r=>r.guest_name==='Owner Approved Guest'&&r.check_out!=null&&String(r.paid)==='30000')).toBe(true)
     await actAs(database,'')
@@ -868,6 +889,33 @@ describe('Multi-guest and reception-completion workflows', () => {
     expect(selected).not.toBe(id)
     await database.query('select public.owner_update_my_profile($1,$2)',['Updated owner profile','+255712345679'])
     expect((await database.query('select full_name,phone from public.profiles where user_id=$1',[ids.owner])).rows[0]).toMatchObject({full_name:'Updated owner profile',phone:'+255712345679'})
+  })
+
+  it('keeps declined and expired guest history without leaking their temporary identities',async()=>{
+    await actAs(database,ids.owner)
+    const room=(await database.query<{id:string}>('select public.create_room($1,$2,$3,$4,$5) as id',[ids.lodgeOne,'902','Standard',25000,crypto.randomUUID()])).rows[0].id
+    await database.query('select public.set_guest_access($1,true)',[ids.lodgeOne])
+    await actAs(database,'')
+    const code=crypto.randomUUID()
+    await database.query('select public.guest_submit_checkin_v2($1,$2,$3,1,25000,$4::jsonb)',[ids.lodgeOne,code,room,JSON.stringify(intl({full_name:'Decline private identity',phone:'+14155550902',id_type:'Passport',id_number:'PRIVATE-902'}))])
+    const request=(await database.query<{id:string}>('select id from private.guest_self_requests where room_id=$1',[room])).rows[0].id
+    await actAs(database,ids.owner)
+    await database.query('select public.reception_review_guest_checkin($1,false)',[request])
+    const reviewed=(await database.query<{q:{history:{id:string;kind:string;status:string;stay:unknown}[]}}>('select public.reception_guest_inbox_v3($1,100) as q',[ids.lodgeOne])).rows[0].q
+    const declined=reviewed.history.find(x=>x.id===request)
+    expect(declined).toMatchObject({status:'DECLINED',stay:null})
+    expect(JSON.stringify(declined)).not.toContain('Decline private identity')
+    expect(JSON.stringify(declined)).not.toContain('PRIVATE-902')
+    await actAs(database,'')
+    await database.query('select public.guest_submit_checkin_v2($1,$2,$3,1,25000,$4::jsonb)',[ids.lodgeOne,crypto.randomUUID(),room,JSON.stringify(intl({full_name:'Expired private identity',phone:'+14155550903',id_type:'Passport',id_number:'PRIVATE-903'}))])
+    const expiry=(await database.query<{id:string}>("update private.guest_self_requests set expires_at=now()-interval '1 minute' where room_id=$1 and status='PENDING' returning id",[room])).rows[0].id
+    await actAs(database,ids.owner)
+    const expired=(await database.query<{q:{history:{id:string;status:string;stay:unknown}[]}}>('select public.reception_guest_inbox_v3($1,100) as q',[ids.lodgeOne])).rows[0].q.history.find(x=>x.id===expiry)
+    expect(expired).toMatchObject({status:'EXPIRED',stay:null})
+    expect(JSON.stringify(expired)).not.toContain('Expired private identity')
+    await actAs(database,'');await database.exec('set role anon')
+    try{await expect(database.query('select public.reception_guest_inbox_v3($1,50)',[ids.lodgeOne])).rejects.toThrow(/permission denied/i)}
+    finally{await database.exec('reset role')}
   })
 
 })

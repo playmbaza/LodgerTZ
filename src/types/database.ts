@@ -167,6 +167,7 @@ export interface Database {
     }
     Views: Record<string, never>
     Functions: {
+      reception_guest_inbox_v3: { Args: { p_lodge: string; p_limit: number }; Returns: Json }
       owner_update_my_profile: { Args: { p_name: string; p_phone: string | null }; Returns: undefined }
       owner_period_report: { Args: { p_lodge: string | null; p_from: string; p_to: string }; Returns: Json }
       owner_update_lodge_details: { Args: { p_lodge: string; p_name: string; p_owner_name: string; p_phone: string | null; p_street: string | null }; Returns: undefined }

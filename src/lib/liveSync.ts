@@ -8,7 +8,7 @@ export function isOperationalQuery(key:readonly unknown[]) {
 }
 export function operationalPollInterval(key:readonly unknown[]):number|false {
   const name=String(key[0]??'')
-  return !isOperationalQuery(key)?false:['guest-inbox','guest-stay-status','guest-catalog'].includes(name)?5000:15000
+  return !isOperationalQuery(key)?false:['guest-inbox','guest-inbox-detail','guest-stay-status','guest-catalog'].includes(name)?5000:15000
 }
 export function useLodgeLiveSync(lodgeId:string|null|undefined,ready:boolean,allOwnerLodges=false) {
   const queryClient=useQueryClient()
